@@ -1,6 +1,8 @@
 # NTP时钟服务器 Prometheus 配置文件
-# 版本: v1.0
-# 日期: 2026-04-29
+# 版本: v1.1
+# 日期: 2026-12-31
+# v1.1 变更: 合并重复的 ntp job（与 node job 同目标 9100 会重复抓取），
+#            ntp_* 指标统一由 node_exporter 的 textfile collector 在 9100 上暴露
 
 global:
   scrape_interval: 15s
@@ -16,18 +18,14 @@ rule_files:
   - /etc/prometheus/rules/*.yml
 
 scrape_configs:
-  # Node Exporter
+  # Node Exporter（同时暴露 ntp_* 指标）
+  # chrony_exporter.sh 每分钟把 chronyc tracking 指标写入
+  # /var/lib/node_exporter/textfile/chrony.prom，由 node_exporter 的 textfile collector
+  # 在 127.0.0.1:9100 统一暴露（需 systemd drop-in 开启该目录，见
+  # config/node_exporter.service.d/textfile.conf）。不再单独建 ntp job，避免重复抓取。
   - job_name: 'node'
     static_configs:
       - targets: ['localhost:9100']
-
-  # NTP 指标（通过 node_exporter 的 textfile collector 采集 chrony 数据）
-  # chrony_exporter.sh 每分钟将 chronyc tracking 指标写入
-  # /var/lib/node_exporter/textfile/chrony.prom，由 node_exporter 统一暴露
-  - job_name: 'ntp'
-    static_configs:
-      - targets: ['localhost:9100']
-    metrics_path: /metrics
 
   # Blackbox Exporter (网络监控)
   - job_name: 'blackbox'

@@ -168,6 +168,13 @@
 
 ### 3.3 告警配置
 
+0. **确认指标采集链路（初始化脚本已自动完成）**
+   - `config/node_exporter.service.d/textfile.conf` 以 systemd drop-in 开启
+     `--collector.textfile.directory=/var/lib/node_exporter/textfile`，否则 `chrony_exporter.sh`
+     写入的 `chrony.prom` 不会被采集，NTP 告警不会触发
+   - `alert_rules.yml` 安装到 `/etc/prometheus/rules/ntp_alerts.yml`（prometheus.yml 的 rule_files 指向该目录）
+   - 验证：`curl -s localhost:9100/metrics | grep -E 'ntp_(offset|stratum|pps)'`
+
 1. **配置邮件告警**
    - 编辑 `/etc/alertmanager/alertmanager.yml`
    - 设置SMTP服务器和收件人邮箱

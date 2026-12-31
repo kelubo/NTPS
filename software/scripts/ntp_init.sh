@@ -160,10 +160,25 @@ configure_monitoring() {
     
     # 配置 node_exporter textfile collector 目录（chrony 指标）
     mkdir -p /var/lib/node_exporter/textfile
-    
+
+    # 安装 node_exporter drop-in：开启 --collector.textfile.directory
+    # 否则 chrony.prom 不会被读取，ntp_* 指标与告警均不生效
+    if [ -f /opt/ntp-server/config/node_exporter.service.d/textfile.conf ]; then
+        mkdir -p /etc/systemd/system/prometheus-node-exporter.service.d
+        cp /opt/ntp-server/config/node_exporter.service.d/textfile.conf \
+           /etc/systemd/system/prometheus-node-exporter.service.d/
+        systemctl daemon-reload
+    else
+        log_warn "未找到 node_exporter textfile drop-in，ntp_* 指标可能无法采集"
+    fi
+
     # 安装 chrony 指标采集脚本
     install -m 755 /opt/ntp-server/scripts/chrony_exporter.sh /usr/local/bin/chrony_exporter.sh
-    
+
+    # 安装告警规则（prometheus.yml 的 rule_files 指向 /etc/prometheus/rules/*.yml）
+    mkdir -p /etc/prometheus/rules
+    cp /opt/ntp-server/config/alert_rules.yml /etc/prometheus/rules/ntp_alerts.yml
+
     # 重启服务
     systemctl restart prometheus
     systemctl enable prometheus
