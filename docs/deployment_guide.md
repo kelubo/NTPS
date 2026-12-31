@@ -187,6 +187,12 @@
    - 安装snmpd
    - 配置SNMP traps
 
+3. **导入 Grafana 仪表盘（可选）**
+   - 将 `software/config/grafana_ntp_dashboard.json` 通过 Grafana「Dashboards → Import」导入
+   - 导入时选择 Prometheus 数据源（模板变量 `DS_PROMETHEUS`）
+   - 面板含：同步状态/Stratum/偏移/抖动/PPS 状态大数卡，偏移与抖动趋势，
+     PPS 状态时间线，CPU/内存/磁盘/网络流量
+
 ---
 
 ## 4. 测试验证
