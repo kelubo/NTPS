@@ -21,6 +21,32 @@ PPS（Pulse Per Second，秒脉冲）只提供**精确的整秒边沿**，不包
 > `refclock SHM 0 refid PTP`，若使用 gpsd 提供 NMEA，可让 gpsd 写入 SHM 0，
 > 或改为 `refclock SOCK /var/run/chrony.ttyS0.sock refid GPS`（gpsd 的 SHM 方案）。
 
+### 0.1 用 `lock` 把 PPS 与时间码源配对（推荐做法）
+
+按 chrony.conf(5)，PPS refclock 应用 `lock <refid>` 绑定到提供绝对时刻的 refclock，
+chrony 会把收到的每个 PPS 边沿直接与指定 refclock 的原始采样配对（官方示例）：
+
+```plaintext
+refclock PPS /dev/pps0 lock NMEA refid GPS
+refclock SHM 0 offset 0.5 delay 0.2 refid NMEA noselect
+```
+
+对应到两种常见硬件方案：
+
+```plaintext
+# 方案 A：gpsd 提供 NMEA（SHM 0），PPS 来自 /dev/pps0
+refclock SHM 0 refid GPS precision 1e-4 poll 2 noselect
+refclock PPS /dev/pps0 lock GPS refid PPS precision 1e-9 poll 2
+
+# 方案 B：PTP 硬件时钟（ptp4l 写 SHM 0，refid PTP）提供时间码，PPS 锁定它
+refclock PPS /dev/pps0 lock PTP refid GPS precision 1e-9 poll 2
+```
+
+> 本项目仓库的 `chrony.conf` 目前写的是 `refclock PPS /dev/pps0 refid GPS ...`（未带 `lock`）：
+> chrony 会借用其它可用源补全整秒信息，精度与稳定性不如 `lock` 配对。
+> 部署时请按实际硬件在两种方案中选定一种，并在 PPS 行加上 `lock <refid>`；
+> `validate_config.sh` 会对「PPS 未 lock」给出 WARN 提示。
+
 完整信号链：
 
 ```text

@@ -126,12 +126,25 @@ fi
 # 5. 语义一致性提醒
 # ----------------------------------------------
 if grep -qE '^[[:space:]]*refclock[[:space:]]+PPS' "$CONF"; then
-    # PPS 只提供秒边沿，必须有时间码源（SHM/SOCK/NMEA 或常规 server）
-    if grep -qE '^[[:space:]]*refclock[[:space:]]+(SHM|SOCK|NMEA|PHC)' "$CONF" \
-       || grep -qE '^[[:space:]]*server[[:space:]]' "$CONF"; then
-        ok "PPS 已搭配时间码源"
+    PPS_LINE=$(grep -E '^[[:space:]]*refclock[[:space:]]+PPS' "$CONF" | head -1)
+    PPS_LOCK=$(echo "$PPS_LINE" | awk '{for(i=1;i<=NF;i++) if($i=="lock") {print $(i+1); exit}}')
+    if [ -n "$PPS_LOCK" ]; then
+        # lock 指定的时间码源需存在（其它 refclock 行中 refid 等于该值）
+        if grep -E '^[[:space:]]*refclock[[:space:]]+' "$CONF" \
+           | grep -vE '^[[:space:]]*refclock[[:space:]]+PPS' \
+           | grep -qE "refid[[:space:]]+${PPS_LOCK}([[:space:]]|$)"; then
+            ok "PPS 已 lock 到时间码源 $PPS_LOCK"
+        else
+            warn "PPS 指定 lock $PPS_LOCK，但未找到 refid=$PPS_LOCK 的时间码源（SHM/SOCK/NMEA）"
+        fi
     else
-        warn "仅配置 refclock PPS 而缺少时间码源（SHM/SOCK/NMEA/server），无法锁定绝对时刻"
+        # PPS 只提供整秒边沿，必须有时间码源；推荐 lock 配对
+        if grep -qE '^[[:space:]]*refclock[[:space:]]+(SHM|SOCK|NMEA|PHC)' "$CONF" \
+           || grep -qE '^[[:space:]]*server[[:space:]]' "$CONF"; then
+            warn "PPS 未配置 lock <refid>，依赖其它源补全整秒信息；建议 lock 到同一时间码源（见 docs/pps_troubleshooting.md §0）"
+        else
+            warn "仅配置 refclock PPS 而缺少时间码源（SHM/SOCK/NMEA/server），无法锁定绝对时刻"
+        fi
     fi
 fi
 
