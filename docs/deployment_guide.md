@@ -118,6 +118,13 @@
      主从故障切换时客户端无感知；并配置节点直连 IP 作为兜底
    - 验证：客户端执行 `chronyc sources` 确认同步到 VIP 源
 
+6. **运行部署自检**
+   ```bash
+   /opt/ntp-server/scripts/selfcheck.sh
+   ```
+   一次性检查服务状态、端口监听、chrony 同步、PPS、指标采集链路、API/Web、
+   crontab 与 Token 权限，输出 PASS/WARN/FAIL 汇总；全部通过（无 FAIL）即部署完成。
+
 ---
 
 ## 3. 初始配置
