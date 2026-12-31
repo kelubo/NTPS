@@ -95,4 +95,25 @@
 
 ---
 
+## 五、第三轮增强与修复（2026-12-31）
+
+| 项 | 落地方式 |
+|----|----------|
+| **node_exporter textfile collector 未开启** | 新增 `config/node_exporter.service.d/textfile.conf`（drop-in 设置 `--collector.textfile.directory`）；否则 `chrony.prom` 永不被采集、`ntp_*` 告警永不触发 |
+| **告警规则从未部署** | `ntp_init.sh` 补 `mkdir -p /etc/prometheus/rules` 并复制 `alert_rules.yml`；此前 `rule_files` 目录为空 |
+| **初始化脚本闭环** | 安装 crontab（先备份旧任务）、安装 `ntp-api.service` 并自动生成 `/etc/ntp-api.env`（随机 Token 600）；校正 Debian 12 包名（`prometheus-alertmanager`、移除已废弃 `ntpdate`）与配置路径（`/etc/prometheus/alertmanager.yml`） |
+| **Grafana 仪表盘** | 新增 `config/grafana_ntp_dashboard.json`（12 面板，模板变量 `DS_PROMETHEUS`） |
+| **部署自检** | 新增 `scripts/selfcheck.sh`：服务/端口/同步/PPS/指标链路/API/Web/crontab 一次验收，FAIL 返回 1 |
+| **jitter 恒为 0** | chronyc tracking 无 Jitter 字段；`chrony_exporter.sh` 改从 `sourcestats` 选中源 Std Dev 取；`api.py` 同步新增 `get_selected_jitter()` |
+| **offset/refid/poll 字段错** | 实际字段为 `Last offset`/`Reference ID`/`Update interval`；修正解析并把 `ntp_refid` 改为 info 标签指标 |
+| **前端偏移/抖动恒为 `--`** | `api.py` 把 `last_offset` 映射为 `offset` 返回 |
+| **PPS 需 lock 配对** | chrony.conf 增注释说明 `lock <refid>`；`validate_config.sh` 增 PPS 未 lock / lock 目标缺失检查；`pps_troubleshooting.md` 增 §0.1 |
+| **NTS 端口** | `iptables.rules` 注释行预留 TCP 4460 |
+| **README/结构** | 更新为当前完整文件清单与部署流程 |
+
+验证：全部脚本 `bash -n`、`api.py` 编译、前端 JS `node --check`、YAML/JSON 校验；
+用模拟 `chronyc` 输出验证 exporter 与 API 的 offset/jitter 解析正确（jitter=25us）。
+
+---
+
 **记录版本**: v1.0
