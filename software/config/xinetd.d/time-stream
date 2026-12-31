@@ -1,0 +1,28 @@
+# NTPS 可选服务：RFC 868 Time Protocol（TCP 37，rdate 客户端）
+# 版本: v1.0
+# 日期: 2026-12-31
+#
+# 部署步骤（默认不启用）:
+#   apt-get install -y xinetd
+#   cp /opt/ntp-server/config/xinetd.d/time-stream /etc/xinetd.d/time-stream
+#   sed -i 's/disable *= *yes/disable = no/' /etc/xinetd.d/time-stream
+#   systemctl enable --now xinetd
+#   并在 iptables 中仅对需要的网段放行 TCP 37（见 iptables.rules 注释示例）
+#
+# 验证:
+#   rdate -p <服务器IP>          # 查询时间，应返回服务器当前时间
+#
+# 注意:
+#   - RFC 868 只有 1 秒精度，明文无认证，rdate -s 为阶跃式校时
+#   - 仅在内网给 rdate / 老设备使用，不要对不可信网络开放
+service time
+{
+    disable     = yes
+    type        = INTERNAL
+    id          = time-stream
+    socket_type = stream
+    protocol    = tcp
+    user        = root
+    wait        = no
+    flags       = IPv4
+}

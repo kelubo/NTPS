@@ -1,0 +1,45 @@
+# LinuxPTP ptp4l 配置示例：NTPS 作为 PTP Grandmaster（IEEE 1588）
+# 版本: v1.0
+# 日期: 2026-12-31
+#
+# 前提条件（缺一则无意义，见 docs/protocol_options.md §PTP）:
+#   1. 网卡支持硬件时间戳: ethtool -T eth0 应含 hardware-transmit / hardware-receive
+#      （Intel I210/I350/E810 等支持；Realtek 多数、virtio 不支持）
+#   2. 交换机支持 PTP（透明时钟 TC / 边界时钟 BC），或本机与 PTP 客户端直连
+#   3. 系统时间已由 GPS/NTP 驯服（chrony 正常同步）
+#
+# 使用:
+#   apt-get install -y linuxptp
+#   cp /opt/ntp-server/config/ptp4l.conf.example /etc/linuxptp/ptp4l_gm.conf
+#   cp /etc/linuxptp/ptp4l.service /etc/systemd/system/ptp4l-gm.service   # 或自写 unit
+#   phc2sys -s CLOCK_REALTIME -c eth0 -w     # 系统时间 → 网卡 PHC（与网口对应）
+#   ptp4l -i eth0 -m -f /etc/linuxptp/ptp4l_gm.conf
+#
+# 说明:
+#   - 必须保证 phc2sys 先/同时运行，否则网卡 PHC 没有正确时间，GM 发出去的时间是错的
+#   - clockClass 6 = 锁定到主参考（GPS/NTP 驯服）；若只是普通系统时间建议 248 并理解风险
+#   - 若网络中有其他 GM，本机 priority1 越小越优先；不需要成为 GM 时设 slaveOnly 1
+#   - gmCapable 仅对 802.1AS(gPTP) 生效，1588 域内 BMCA 由 priority1/clockClass 等决定
+[global]
+slaveOnly           0
+priority1           100
+priority2           100
+domainNumber        0
+clockClass          6
+clockAccuracy       0x21
+offsetScaledLogVariance 0x4E5D
+
+# 硬件时间戳（关键：软件时间戳只能到微秒级，与 NTP 无差别）
+time_stamping       hardware
+
+# 两步时钟：Follow_Up 携带精确发送时间戳，兼容性最好
+twoStepFlag         1
+network_transport   L2
+
+# 日志（也可用 -m 输出到 stdout）
+verbose             1
+logging_level       6
+
+# 按端口配置（接口名按实际网卡修改；支持多口时重复该段）
+[eth0]
+delay_mechanism     E2E

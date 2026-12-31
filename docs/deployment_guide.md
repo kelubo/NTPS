@@ -200,6 +200,34 @@
    - 面板含：同步状态/Stratum/偏移/抖动/PPS 状态大数卡，偏移与抖动趋势，
      PPS 状态时间线，CPU/内存/磁盘/网络流量
 
+### 3.4 其他时间协议（可选）
+
+NTPS 默认只提供 NTP（UDP 123）；按需可扩展以下协议，原理与选型见 `docs/protocol_options.md`：
+
+1. **HTTP 时间接口（默认已开）**——`GET /api/time` 返回 epoch + ISO8601 UTC（沿用 nginx `/api/` 反代，无需额外配置）
+   ```bash
+   curl -s http://<服务器IP>/api/time
+   ```
+   精度受 HTTP 往返影响，只适合脚本/IoT 粗同步，不能替代 NTP。
+
+2. **RFC 868 Time（rdate 老设备，默认关闭）**
+   ```bash
+   apt-get install -y xinetd
+   cp /opt/ntp-server/config/xinetd.d/time-stream /etc/xinetd.d/time-stream
+   sed -i 's/disable *= *yes/disable = no/' /etc/xinetd.d/time-stream
+   systemctl enable --now xinetd
+   ```
+   并在 `iptables.rules` 取消注释 37 端口规则（仅对需要的网段放行）。
+   验证：客户端 `rdate -p <服务器IP>`。注意 1 秒精度、明文无认证、阶跃校时。
+
+3. **NTS（TCP 4460）**——见 §3.2 第 3 条与 `docs/chrony_auth_guide.md`。
+
+4. **PTP Grandmaster（可选，需硬件）**——网卡需支持硬件时间戳（`ethtool -T eth0`），
+   交换机需支持 PTP（TC/BC）或直连；配置见 `config/ptp4l.conf.example` 与
+   `docs/protocol_options.md` §6。当前 chrony 里的 PTP 是输入时间源，对外提供 PTP 需 linuxptp。
+
+5. **硬件时间戳 hwtimestamp（可选）**——`chrony.conf` 已留注释行，网卡支持时启用可提升精度。
+
 ---
 
 ## 4. 测试验证

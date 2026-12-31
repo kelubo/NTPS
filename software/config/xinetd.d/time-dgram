@@ -1,0 +1,17 @@
+# NTPS 可选服务：RFC 868 Time Protocol（UDP 37，可选）
+# 版本: v1.0
+# 日期: 2026-12-31
+#
+# 与 time-stream 配套，仅当客户端只支持 UDP 37 时启用；
+# 部署同 time-stream，并在 iptables 中放行 UDP 37（限源网段）
+service time
+{
+    disable     = yes
+    type        = INTERNAL
+    id          = time-dgram
+    socket_type = dgram
+    protocol    = udp
+    user        = root
+    wait        = yes
+    flags       = IPv4
+}
