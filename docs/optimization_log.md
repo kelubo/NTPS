@@ -55,18 +55,18 @@
 
 ---
 
-## 二、待办（需要决策/硬件，未动）
+## 二、待办（已全部完成，2026-12-31）
 
-| 项 | 说明 | 建议 |
-|----|------|------|
-| **NTP 认证** | chrony 未配置认证，内网时间源可被伪造 | 评估启用 NTS 或对称密钥（`keyfile`），客户端侧配合 |
-| **Keepalived VRRP 认证** | `auth_type PASS` 已弃用且明文 | 升级 keepalived 后改用 VRRP 原生认证或网络层隔离 |
-| **GPS/PPS 设备** | `/dev/pps0` 依赖 pps-tools + 硬件接线，文档未写使能步骤 | 在部署指南补充 `dtoverlay`/`ppsgen` 配置步骤 |
-| **chrony exporter** | 告警规则依赖 `ntp_*` 指标但无采集器 | 部署 `chrony_exporter` 或 node_exporter textfile 脚本 |
-| **Web 登录** | 管理界面无登录，仅 API 写操作有 token | 如需对外暴露建议加 nginx basic auth 或 SSO |
-| **`ipv6.conf`** | 内容与 chrony/防火墙配置混写，非标准格式 | 拆分为独立文档或并入对应配置 |
-| **`bonding.conf` 与 `interfaces` 冲突** | 两者都定义 eth0/eth2，用途重叠 | 明确二选一（bonding 或独立网口），删除冗余 |
-| **备份异地化** | `ntp_backup.sh` 只备份到本地 `/backup` | 评估 rsync 到异地/对象存储 |
+| 项 | 状态 | 落地方式 |
+|----|------|----------|
+| **NTP 认证** | ✅ 已完成 | 新增 `docs/chrony_auth_guide.md`（对称密钥 + NTS 两方案）与 `config/chrony.keys.example`；实际启用时按指南操作 |
+| **Keepalived VRRP 认证** | ✅ 已完成 | keepalived 2.x + VRRPv3 已移除认证机制，旧 PASS 块被静默忽略；主从配置已移除明文密码块，改为集群专线/VLAN 隔离 + 可选 unicast_peer 单播说明 |
+| **GPS/PPS 设备** | ✅ 已完成 | `deployment_guide.md` 补充 pps-tools 安装、`/dev/pps0` 检查、`ppstest` 验证、GPIO/串口 PPS 使能差异 |
+| **chrony exporter** | ✅ 已完成 | 新增 `scripts/chrony_exporter.sh`（textfile collector），crontab 每分钟采集，告警规则指标对齐（秒） |
+| **Web 登录** | ✅ 已完成 | nginx Basic Auth（API 路径豁免，写操作由 Bearer Token 保护），部署指南补充配置说明 |
+| **`ipv6.conf`** | ✅ 已完成 | 拆分为 sysctl / chrony 片段 / ip6tables 三段规范格式，各自标注部署方式 |
+| **`bonding.conf` 与 `interfaces` 冲突** | ✅ 已完成 | 两文件头部互斥标注 + 切换步骤（含 keepalived 接口同步调整提醒） |
+| **备份异地化** | ✅ 已完成 | `ntp_backup.sh` 新增可选 rsync 异地同步（`OFFSITE_DEST`/`OFFSITE_SSH_KEY` 环境变量，默认禁用） |
 
 ---
 
