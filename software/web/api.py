@@ -67,6 +67,9 @@ def health_check():
 
     rc, out, _ = run(['chronyc', 'tracking'])
     tracking_info = parse_chronyc_output(out) if rc == 0 else {}
+    jitter = get_selected_jitter()
+    if jitter is not None:
+        tracking_info['jitter'] = f"{jitter:.9f}"
 
     healthy = ntp_status == 'active' and 'stratum' in tracking_info
     return jsonify({
@@ -87,7 +90,12 @@ def ntp_status():
     rc, out, err = run(['chronyc', 'tracking'])
     if rc != 0:
         return jsonify({'status': 'error', 'message': err or 'chronyc 执行失败'}), 500
-    return jsonify(parse_chronyc_output(out))
+    info = parse_chronyc_output(out)
+    # chronyc tracking 无 Jitter 字段，抖动从 sourcestats 选中源的 Std Dev 取
+    jitter = get_selected_jitter()
+    if jitter is not None:
+        info['jitter'] = f"{jitter:.9f}"
+    return jsonify(info)
 
 @app.route('/api/ntp/sources', methods=['GET'])
 def ntp_sources():
@@ -396,6 +404,10 @@ def parse_chronyc_output(output):
             value = value.strip()
             info[key] = value
     # 统一常用字段命名
+    # 注意：chronyc tracking 实际字段为 "Last offset"（解析后 key 为 last_offset），
+    # 并不存在单独的 "Offset"，前端与健康检查统一使用 offset
+    if 'offset' not in info and 'last_offset' in info:
+        info['offset'] = info['last_offset']
     if 'offset' in info:
         info['offset'] = info['offset'].split()[0]
     if 'jitter' in info:
@@ -407,6 +419,44 @@ def parse_chronyc_output(output):
     if 'refid' in info:
         info['refid'] = info['refid'].split()[0]
     return info
+
+def get_selected_jitter():
+    """从 chronyc sourcestats 取当前选中源的 Std Dev（秒），作为抖动估计
+
+    chronyc tracking 输出没有 Jitter 字段；Std Dev 来自已选中源（*）的
+    sourcestats 行最后一列，单位可能为 ns/us/ms/s。
+    """
+    rc, out, _ = run(['chronyc', 'sources'])
+    if rc != 0:
+        return None
+    addr = ''
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) >= 2 and '*' in parts[0]:
+            addr = parts[1]
+            break
+    if not addr:
+        return None
+
+    rc, out, _ = run(['chronyc', 'sourcestats'])
+    if rc != 0:
+        return None
+    scale = {'ns': 1e-9, 'us': 1e-6, 'ms': 1e-3, 's': 1.0}
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) >= 2 and parts[0] == addr:
+            val = parts[-1]
+            for suffix, factor in scale.items():
+                if val.endswith(suffix):
+                    try:
+                        return float(val[:-len(suffix)]) * factor
+                    except ValueError:
+                        return None
+            try:
+                return float(val)
+            except ValueError:
+                return None
+    return None
 
 def parse_sources_output(output):
     """解析chronyc sources输出"""
