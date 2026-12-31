@@ -1,0 +1,47 @@
+# NTP时钟服务器 网络接口配置
+# 版本: v1.0
+# 日期: 2026-04-29
+
+# 回环接口
+auto lo
+iface lo inet loopback
+
+# ==============================================
+# NTP主网口 (eth0)
+# ==============================================
+auto eth0
+iface eth0 inet static
+    address 192.168.1.100
+    netmask 255.255.255.0
+    gateway 192.168.1.1
+    dns-nameservers 8.8.8.8 8.8.4.4
+    # 启用NTP服务优化
+    post-up ethtool -K $IFACE tx off rx off
+    post-up ethtool -A $IFACE autoneg on
+
+# ==============================================
+# NTP备用网口 (eth1)
+# ==============================================
+auto eth1
+iface eth1 inet static
+    address 192.168.2.100
+    netmask 255.255.255.0
+    # 备用链路，无网关
+    post-up ethtool -K $IFACE tx off rx off
+
+# ==============================================
+# 管理网口 (eth2)
+# ==============================================
+auto eth2
+iface eth2 inet static
+    address 10.0.0.100
+    netmask 255.255.255.0
+    # 管理网络专用
+
+# ==============================================
+# BMC管理口 (eth3)
+# ==============================================
+auto eth3
+iface eth3 inet static
+    address 10.0.1.100
+    netmask 255.255.255.0

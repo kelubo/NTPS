@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# 编辑器/系统
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+
+# 备份与临时文件
+*.bak
+*.tmp
+*~
+
+# 日志（部署后产生的运行日志不入库）
+*.log

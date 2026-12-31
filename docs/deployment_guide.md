@@ -1,0 +1,198 @@
+# NTP时钟服务器 - 部署指南
+
+## 1. 硬件部署
+
+### 1.1 设备安装
+
+1. **机架安装**
+   - 将1U机箱安装到标准19英寸机架中
+   - 确保设备水平放置，使用机架螺丝固定
+
+2. **连接电源线**
+   - 连接双冗余电源到不同的PDU（电源分配单元）
+   - 确保电源线连接牢固
+
+3. **连接网络**
+   - ETH0 (主NTP网口): 连接到主网络交换机
+   - ETH1 (备用网口): 连接到备用网络（可选）
+   - ETH2 (管理网口): 连接到管理网络
+   - ETH3 (BMC网口): 连接到带外管理网络
+
+4. **连接GPS天线**
+   - 将GPS天线安装到室外或信号良好的位置
+   - 使用RG-58同轴电缆连接到GPS模块
+
+### 1.2 硬件检查清单
+
+| 项目 | 检查内容 | 状态 |
+|------|----------|------|
+| 机箱 | 固定牢固，无松动 | □ |
+| 电源 | 双电源已连接，LED指示灯正常 | □ |
+| 网络 | 所有网口已连接，链路指示灯正常 | □ |
+| GPS天线 | 天线已安装，信号正常 | □ |
+| 风扇 | 风扇运转正常，无异常噪音 | □ |
+
+---
+
+## 2. 软件部署
+
+### 2.1 系统安装
+
+1. **安装Debian Linux**
+   - 使用Debian 12 (Bookworm) 安装镜像
+   - 选择最小化安装
+   - 设置root密码
+
+2. **配置网络**
+   - 配置IP地址: 参考 `software/config/interfaces`
+   - 设置DNS服务器
+
+3. **安装依赖包**
+   ```bash
+   apt-get update && apt-get upgrade -y
+   apt-get install -y chrony nginx prometheus prometheus-node-exporter alertmanager rsyslog
+   ```
+
+### 2.2 部署NTP服务器
+
+1. **创建目录结构**
+   ```bash
+   mkdir -p /opt/ntp-server/{config,scripts,web}
+   ```
+
+2. **复制配置文件**
+   ```bash
+   cp /path/to/ntp-server/config/* /opt/ntp-server/config/
+   cp /path/to/ntp-server/scripts/* /opt/ntp-server/scripts/
+   cp /path/to/ntp-server/web/* /opt/ntp-server/web/
+   ```
+
+3. **设置权限**
+   ```bash
+   chmod +x /opt/ntp-server/scripts/*.sh
+   chown -R www-data:www-data /opt/ntp-server/web
+   ```
+
+4. **运行初始化脚本**
+   ```bash
+   /opt/ntp-server/scripts/ntp_init.sh
+   ```
+
+### 2.3 配置验证
+
+1. **检查NTP服务状态**
+   ```bash
+   chronyc tracking
+   chronyc sources
+   ```
+
+2. **检查网络配置**
+   ```bash
+   ip addr show
+   ping ntp.ntsc.ac.cn
+   ```
+
+3. **检查Web界面**
+   - 访问: http://<服务器IP>
+   - 确认时间显示正常
+
+---
+
+## 3. 初始配置
+
+### 3.1 时间源配置
+
+1. **配置GPS时间源**
+   - 确保GPS模块已正确识别
+   - 配置PPS信号: `/dev/pps0`
+
+2. **配置外部NTP服务器**
+   - 编辑 `/etc/chrony/chrony.conf`
+   - 添加备用NTP服务器
+
+### 3.2 网络安全配置
+
+1. **配置防火墙**
+   ```bash
+   iptables-restore < /etc/iptables/rules.v4
+   systemctl enable netfilter-persistent
+   ```
+
+2. **配置SSH访问**
+   - 限制SSH访问IP范围
+   - 禁用密码登录，使用密钥认证
+
+### 3.3 告警配置
+
+1. **配置邮件告警**
+   - 编辑 `/etc/alertmanager/alertmanager.yml`
+   - 设置SMTP服务器和收件人邮箱
+
+2. **配置SNMP告警（可选）**
+   - 安装snmpd
+   - 配置SNMP traps
+
+---
+
+## 4. 测试验证
+
+### 4.1 功能测试
+
+1. **NTP客户端测试**
+   ```bash
+   # 在客户端执行
+   ntpdate -q <NTP服务器IP>
+   ```
+
+2. **时间精度测试**
+   ```bash
+   # 检查时间同步精度
+   chronyc tracking
+   ```
+
+3. **故障转移测试**
+   - 断开主网口，验证备用网口是否正常工作
+   - 断开GPS天线，验证NTP服务器自动切换到备用时间源
+
+### 4.2 性能测试
+
+| 测试项 | 目标值 | 实际值 |
+|--------|--------|--------|
+| NTP偏移量 | < 10ms | |
+| NTP抖动 | < 5ms | |
+| 客户端连接数 | > 1000 | |
+| 响应时间 | < 100ms | |
+
+---
+
+## 5. 开机启动配置
+
+### 5.1 服务自启配置
+
+```bash
+# 启用chrony服务
+systemctl enable chronyd
+
+# 启用nginx服务
+systemctl enable nginx
+
+# 启用监控服务
+systemctl enable prometheus
+systemctl enable alertmanager
+systemctl enable prometheus-node-exporter
+
+# 启用日志服务
+systemctl enable rsyslog
+```
+
+### 5.2 Crontab配置
+
+```bash
+# 复制crontab配置
+crontab /opt/ntp-server/config/crontab.conf
+```
+
+---
+
+**文档版本**: v1.0  
+**创建日期**: 2026-04-29

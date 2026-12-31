@@ -1,0 +1,608 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NTP时钟服务器管理界面</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+            min-height: 100vh;
+            color: #fff;
+        }
+        
+        .header {
+            background: rgba(255, 255, 255, 0.1);
+            padding: 20px;
+            text-align: center;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        
+        .header h1 {
+            font-size: 24px;
+            margin-bottom: 5px;
+        }
+        
+        .header .subtitle {
+            color: #aaa;
+            font-size: 14px;
+        }
+        
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        
+        .time-display {
+            background: linear-gradient(135deg, #0f3460 0%, #16213e 100%);
+            border-radius: 12px;
+            padding: 30px;
+            text-align: center;
+            margin-bottom: 20px;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+        }
+        
+        .time-display .time {
+            font-size: 48px;
+            font-family: 'Courier New', monospace;
+            margin-bottom: 10px;
+            color: #00ff88;
+        }
+        
+        .time-display .date {
+            font-size: 18px;
+            color: #aaa;
+        }
+        
+        .time-display .status {
+            margin-top: 15px;
+            padding: 10px 20px;
+            border-radius: 20px;
+            display: inline-block;
+        }
+        
+        .status.synchronized {
+            background: rgba(0, 255, 136, 0.2);
+            color: #00ff88;
+        }
+        
+        .status.unsynchronized {
+            background: rgba(255, 100, 100, 0.2);
+            color: #ff6464;
+        }
+        
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 20px;
+        }
+        
+        .card {
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 12px;
+            padding: 20px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        
+        .card h3 {
+            margin-bottom: 15px;
+            font-size: 16px;
+            color: #00ff88;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+            padding-bottom: 10px;
+        }
+        
+        .metric {
+            display: flex;
+            justify-content: space-between;
+            padding: 10px 0;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+        }
+        
+        .metric:last-child {
+            border-bottom: none;
+        }
+        
+        .metric .label {
+            color: #aaa;
+        }
+        
+        .metric .value {
+            font-weight: bold;
+        }
+        
+        .btn {
+            background: linear-gradient(135deg, #00ff88, #00cc6a);
+            border: none;
+            padding: 10px 20px;
+            border-radius: 8px;
+            color: #1a1a2e;
+            font-weight: bold;
+            cursor: pointer;
+            transition: transform 0.2s;
+            margin-right: 10px;
+            margin-bottom: 10px;
+        }
+        
+        .btn:hover {
+            transform: translateY(-2px);
+        }
+        
+        .btn.danger {
+            background: linear-gradient(135deg, #ff6464, #ff4757);
+        }
+        
+        .btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            transform: none;
+        }
+        
+        .table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 15px;
+        }
+        
+        .table th, .table td {
+            padding: 10px;
+            text-align: left;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        
+        .table th {
+            color: #00ff88;
+        }
+        
+        .alert {
+            padding: 15px;
+            border-radius: 8px;
+            margin-bottom: 15px;
+        }
+        
+        .alert.warning {
+            background: rgba(255, 215, 0, 0.2);
+            border-left: 4px solid #ffd700;
+        }
+        
+        .alert.critical {
+            background: rgba(255, 100, 100, 0.2);
+            border-left: 4px solid #ff6464;
+        }
+        
+        .alert.info {
+            background: rgba(0, 191, 255, 0.2);
+            border-left: 4px solid #00bfff;
+        }
+        
+        .node-status {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        
+        .node-indicator {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+        }
+        
+        .node-indicator.online {
+            background: #00ff88;
+            box-shadow: 0 0 10px #00ff88;
+        }
+        
+        .node-indicator.offline {
+            background: #ff6464;
+            box-shadow: 0 0 10px #ff6464;
+        }
+        
+        .node-indicator.master {
+            background: #00bfff;
+            box-shadow: 0 0 10px #00bfff;
+        }
+        
+        .cluster-role {
+            font-size: 12px;
+            padding: 2px 8px;
+            border-radius: 10px;
+            background: rgba(0, 191, 255, 0.2);
+            color: #00bfff;
+        }
+        
+        .cluster-role.master {
+            background: rgba(0, 255, 136, 0.2);
+            color: #00ff88;
+        }
+        
+        #action-result {
+            margin-top: 10px;
+            padding: 10px;
+            border-radius: 8px;
+            display: none;
+        }
+        
+        #action-result.success {
+            display: block;
+            background: rgba(0, 255, 136, 0.15);
+            border-left: 4px solid #00ff88;
+        }
+        
+        #action-result.error {
+            display: block;
+            background: rgba(255, 100, 100, 0.15);
+            border-left: 4px solid #ff6464;
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>NTP时钟服务器集群</h1>
+        <div class="subtitle">Network Time Protocol Server Cluster</div>
+    </div>
+    
+    <div class="container">
+        <div class="time-display">
+            <div class="time" id="current-time">--:--:--</div>
+            <div class="date" id="current-date">----年--月--日</div>
+            <div class="status synchronized" id="sync-status">
+                <span id="status-text">时间同步中</span>
+            </div>
+        </div>
+        
+        <div class="grid">
+            <div class="card">
+                <h3>时间同步状态</h3>
+                <div class="metric">
+                    <span class="label">偏移量</span>
+                    <span class="value" id="ntp-offset">--</span>
+                </div>
+                <div class="metric">
+                    <span class="label">抖动</span>
+                    <span class="value" id="ntp-jitter">--</span>
+                </div>
+                <div class="metric">
+                    <span class="label">层级</span>
+                    <span class="value" id="ntp-stratum">--</span>
+                </div>
+                <div class="metric">
+                    <span class="label">参考源</span>
+                    <span class="value" id="ntp-refid">--</span>
+                </div>
+            </div>
+            
+            <div class="card">
+                <h3>系统资源</h3>
+                <div class="metric">
+                    <span class="label">CPU使用率</span>
+                    <span class="value" id="cpu-usage">--</span>
+                </div>
+                <div class="metric">
+                    <span class="label">内存使用率</span>
+                    <span class="value" id="mem-usage">--</span>
+                </div>
+                <div class="metric">
+                    <span class="label">磁盘使用率</span>
+                    <span class="value" id="disk-usage">--</span>
+                </div>
+                <div class="metric">
+                    <span class="label">系统负载</span>
+                    <span class="value" id="system-load">--</span>
+                </div>
+            </div>
+            
+            <div class="card">
+                <h3>网络状态</h3>
+                <div class="metric">
+                    <span class="label">NTP端口</span>
+                    <span class="value">UDP 123</span>
+                </div>
+                <div class="metric">
+                    <span class="label">客户端连接</span>
+                    <span class="value" id="client-count">--</span>
+                </div>
+                <div class="metric">
+                    <span class="label">主网口</span>
+                    <span class="value" id="network-status">正常</span>
+                </div>
+                <div class="metric">
+                    <span class="label">运行时间</span>
+                    <span class="value" id="uptime">--</span>
+                </div>
+            </div>
+            
+            <div class="card">
+                <h3>集群状态</h3>
+                <div class="metric">
+                    <span class="label">集群模式</span>
+                    <span class="value" id="cluster-mode">主从模式</span>
+                </div>
+                <div class="metric">
+                    <span class="label">当前角色</span>
+                    <span class="value"><span class="cluster-role" id="cluster-role">--</span></span>
+                </div>
+                <div class="metric">
+                    <span class="label">VIP地址</span>
+                    <span class="value" id="vip-address">192.168.1.200</span>
+                </div>
+                <div class="metric">
+                    <span class="label">集群健康</span>
+                    <span class="value" id="cluster-health">--</span>
+                </div>
+            </div>
+        </div>
+        
+        <div class="card" style="margin-top: 20px;">
+            <h3>集群节点状态</h3>
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>节点</th>
+                        <th>IP地址</th>
+                        <th>角色</th>
+                        <th>状态</th>
+                        <th>同步状态</th>
+                    </tr>
+                </thead>
+                <tbody id="cluster-nodes">
+                    <tr>
+                        <td colspan="5">加载中...</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        
+        <div class="card" style="margin-top: 20px;">
+            <h3>NTP对等节点</h3>
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>地址</th>
+                        <th>状态</th>
+                        <th>层级</th>
+                        <th>偏移</th>
+                    </tr>
+                </thead>
+                <tbody id="peers-table">
+                    <tr>
+                        <td colspan="4">加载中...</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        
+        <div class="card" style="margin-top: 20px;">
+            <h3>系统操作</h3>
+            <button class="btn" id="btn-sync" onclick="syncTime()">立即同步时间</button>
+            <button class="btn danger" id="btn-restart" onclick="restartService()">重启NTP服务</button>
+            <div id="action-result"></div>
+        </div>
+    </div>
+    
+    <script>
+        const API_BASE = '/api';
+        const SYNC_OK_OFFSET = 1.0;   // 秒，偏移小于该值视为已同步
+        const HEALTHY_STRATUM = 8;    // 层级低于该值视为有可信上游
+
+        // 更新时间显示
+        function updateTime() {
+            const now = new Date();
+            const timeStr = now.toLocaleTimeString('zh-CN', { hour12: false });
+            const dateStr = now.toLocaleDateString('zh-CN', { 
+                year: 'numeric', 
+                month: 'long', 
+                day: 'numeric' 
+            });
+            
+            document.getElementById('current-time').textContent = timeStr;
+            document.getElementById('current-date').textContent = dateStr;
+        }
+        
+        // 通用请求封装
+        async function api(path, options = {}) {
+            const resp = await fetch(API_BASE + path, {
+                headers: { 'Content-Type': 'application/json' },
+                ...options
+            });
+            if (!resp.ok) {
+                throw new Error('HTTP ' + resp.status);
+            }
+            return resp.json();
+        }
+        
+        // 显示操作结果
+        function showResult(message, isError) {
+            const el = document.getElementById('action-result');
+            el.textContent = message;
+            el.className = isError ? 'error' : 'success';
+        }
+
+        // 更新NTP同步状态
+        async function updateNtpStatus() {
+            try {
+                const info = await api('/ntp/status');
+                const offsetSec = parseFloat(info.offset);
+                const stratum = parseInt(info.stratum);
+                
+                document.getElementById('ntp-offset').textContent = info.offset !== undefined ? info.offset + ' s' : '--';
+                document.getElementById('ntp-jitter').textContent = info.jitter !== undefined ? info.jitter + ' s' : '--';
+                document.getElementById('ntp-stratum').textContent = info.stratum !== undefined ? info.stratum : '--';
+                document.getElementById('ntp-refid').textContent = info.refid !== undefined ? info.refid : '--';
+                
+                const syncEl = document.getElementById('sync-status');
+                const statusText = document.getElementById('status-text');
+                
+                const synchronized = !isNaN(offsetSec) && Math.abs(offsetSec) < SYNC_OK_OFFSET
+                                  && !isNaN(stratum) && stratum <= HEALTHY_STRATUM;
+                
+                if (synchronized) {
+                    syncEl.className = 'status synchronized';
+                    statusText.textContent = '已同步（层级 ' + stratum + '）';
+                } else {
+                    syncEl.className = 'status unsynchronized';
+                    statusText.textContent = '未同步或偏移过大';
+                }
+            } catch (e) {
+                document.getElementById('status-text').textContent = '无法获取NTP状态: ' + e.message;
+            }
+        }
+        
+        // 更新系统资源
+        async function updateSystemInfo() {
+            try {
+                const info = await api('/system/info');
+                document.getElementById('cpu-usage').textContent = info.cpu_usage;
+                document.getElementById('mem-usage').textContent = info.memory.percent;
+                document.getElementById('disk-usage').textContent = info.disk_usage;
+                document.getElementById('system-load').textContent = info.load;
+            } catch (e) {
+                // 忽略单次失败
+            }
+        }
+        
+        // 更新NTP客户端数
+        async function updateClientCount() {
+            try {
+                const data = await api('/ntp/clients');
+                document.getElementById('client-count').textContent = (data.clients || []).length;
+            } catch (e) {
+                // 忽略单次失败
+            }
+        }
+        
+        // 更新NTP对等节点表
+        async function updatePeersTable() {
+            try {
+                const data = await api('/ntp/sources');
+                const tbody = document.getElementById('peers-table');
+                const sources = data.sources || [];
+                
+                if (sources.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="4">无可用时间源</td></tr>';
+                    return;
+                }
+                
+                tbody.innerHTML = sources.map(s => `
+                    <tr>
+                        <td>${s.address}</td>
+                        <td>${s.status}</td>
+                        <td>${s.stratum}</td>
+                        <td>${s.offset}</td>
+                    </tr>
+                `).join('');
+            } catch (e) {
+                document.getElementById('peers-table').innerHTML =
+                    '<tr><td colspan="4">无法获取时间源列表</td></tr>';
+            }
+        }
+        
+        // 更新集群状态
+        async function updateClusterStatus() {
+            try {
+                const data = await api('/cluster/status');
+                
+                const roleEl = document.getElementById('cluster-role');
+                if (data.role === 'master') {
+                    roleEl.textContent = '主节点';
+                    roleEl.classList.add('master');
+                } else {
+                    roleEl.textContent = '从节点';
+                    roleEl.classList.remove('master');
+                }
+                
+                document.getElementById('cluster-health').textContent =
+                    data.health === 'healthy' ? '正常' : '异常';
+                document.getElementById('vip-address').textContent = data.vip_address;
+                
+                // 更新节点表
+                const tbody = document.getElementById('cluster-nodes');
+                const nodes = data.cluster_nodes || [];
+                tbody.innerHTML = nodes.map(n => `
+                    <tr>
+                        <td>${n.name}</td>
+                        <td>${n.ip}</td>
+                        <td>${n.role === 'master' ? '<span class="cluster-role master">主节点</span>' : '从节点'}</td>
+                        <td>${n.status === 'online'
+                            ? '<div class="node-status"><div class="node-indicator online"></div>在线</div>'
+                            : '<div class="node-status"><div class="node-indicator offline"></div>离线</div>'}</td>
+                        <td>${n.synced ? '已同步' : '未同步'}</td>
+                    </tr>
+                `).join('');
+            } catch (e) {
+                document.getElementById('cluster-health').textContent = '无法获取';
+            }
+        }
+        
+        // 更新运行时间
+        async function updateUptime() {
+            try {
+                const info = await api('/system/info');
+                document.getElementById('uptime').textContent = info.uptime;
+            } catch (e) {
+                // 忽略
+            }
+        }
+
+        // 定时更新（全部走真实API）
+        async function updateAll() {
+            await Promise.all([
+                updateNtpStatus(),
+                updateSystemInfo(),
+                updateClientCount(),
+                updatePeersTable(),
+                updateClusterStatus(),
+                updateUptime()
+            ]);
+        }
+        
+        // 同步时间
+        async function syncTime() {
+            const btn = document.getElementById('btn-sync');
+            btn.disabled = true;
+            showResult('正在执行时间同步...', false);
+            
+            try {
+                const result = await api('/ntp/sync', { method: 'POST' });
+                showResult('时间同步成功', false);
+                await updateNtpStatus();
+            } catch (e) {
+                showResult('时间同步失败: ' + e.message, true);
+            } finally {
+                btn.disabled = false;
+            }
+        }
+        
+        // 重启服务
+        async function restartService() {
+            if (!confirm('确定要重启NTP服务吗？')) return;
+            
+            const btn = document.getElementById('btn-restart');
+            btn.disabled = true;
+            showResult('正在重启NTP服务...', false);
+            
+            try {
+                await api('/ntp/restart', { method: 'POST' });
+                showResult('NTP服务已重启', false);
+            } catch (e) {
+                showResult('重启失败: ' + e.message, true);
+            } finally {
+                btn.disabled = false;
+            }
+        }
+        
+        // 启动
+        setInterval(updateTime, 1000);
+        updateTime();
+        updateAll();
+        setInterval(updateAll, 5000);
+    </script>
+</body>
+</html>

@@ -1,0 +1,38 @@
+# NTP时钟服务器 Alertmanager 配置文件
+# 版本: v1.1
+# 日期: 2026-12-31
+# v1.1 变更: 移除明文密码示例，改用环境变量占位；补充 SMTP TLS 配置说明
+
+global:
+  resolve_timeout: 5m
+
+route:
+  group_by: ['alertname']
+  group_wait: 10s
+  group_interval: 10s
+  repeat_interval: 1h
+  receiver: 'webhook'
+
+receivers:
+  - name: 'webhook'
+    webhook_configs:
+      - url: 'http://localhost:5000/api/alerts'
+
+  - name: 'email'
+    email_configs:
+      - to: 'admin@example.com'
+        from: 'ntp-server@example.com'
+        smarthost: 'smtp.example.com:587'
+        # 凭据不要写入配置文件，通过环境变量注入：
+        #   SMTP_AUTH_USERNAME / SMTP_AUTH_PASSWORD
+        # 或在部署时由配置管理工具填充
+        auth_username: '__SMTP_AUTH_USERNAME__'
+        auth_password: '__SMTP_AUTH_PASSWORD__'
+        require_tls: true
+
+inhibit_rules:
+  - source_match:
+      severity: 'critical'
+    target_match:
+      severity: 'warning'
+    equal: ['alertname', 'instance']

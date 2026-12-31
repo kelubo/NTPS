@@ -1,0 +1,381 @@
+# NTP集群 - RESTful API接口
+# 版本: v1.1
+# 日期: 2026-12-31
+# v1.1 变更:
+#   - 增加 Bearer Token 认证（保护写操作接口）
+#   - 修复集群角色判断：通过 keepalived 状态 + VIP 实际持有判断
+#   - 修复集群节点列表：从配置读取，不再硬编码
+#   - 修复 system/info 解析脆弱性（改用 /proc 与 df 稳定输出）
+#   - 增加 /api/alerts 接收 Alertmanager webhook
+#   - 生产部署请使用 gunicorn: gunicorn -b 127.0.0.1:5000 api:app
+
+from flask import Flask, jsonify, request
+import subprocess
+import json
+import os
+import re
+import shutil
+import time
+
+app = Flask(__name__)
+
+# ==============================================
+# 配置
+# ==============================================
+
+# API Token 从环境变量读取；未设置时写操作接口拒绝服务（只读接口不受影响）
+API_TOKEN = os.environ.get('NTP_API_TOKEN', '')
+
+# VIP 地址（与 keepalived 配置保持一致）
+VIP_ADDRESS = '192.168.1.200'
+
+# 集群节点配置（可按实际部署修改）
+CLUSTER_NODES = [
+    {'name': 'NTP-Node-A', 'ip': '10.0.0.1'},
+    {'name': 'NTP-Node-B', 'ip': '10.0.0.2'},
+]
+
+def require_token():
+    """校验写操作接口的 Bearer Token"""
+    if not API_TOKEN:
+        return jsonify({'status': 'error', 'message': '服务端未配置 NTP_API_TOKEN，写操作被禁用'}), 503
+    auth = request.headers.get('Authorization', '')
+    if not auth.startswith('Bearer ') or auth[7:] != API_TOKEN:
+        return jsonify({'status': 'error', 'message': '未授权'}), 401
+    return None
+
+def run(cmd, timeout=10):
+    """执行命令并返回 (returncode, stdout, stderr)"""
+    try:
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        return result.returncode, result.stdout, result.stderr
+    except subprocess.TimeoutExpired:
+        return -1, '', '命令超时'
+    except Exception as e:
+        return -1, '', str(e)
+
+# ==============================================
+# 健康检查接口
+# ==============================================
+
+@app.route('/api/health', methods=['GET'])
+def health_check():
+    """检查NTP服务健康状态"""
+    rc, out, _ = run(['systemctl', 'is-active', 'chronyd'])
+    ntp_status = out.strip()
+
+    rc, out, _ = run(['chronyc', 'tracking'])
+    tracking_info = parse_chronyc_output(out) if rc == 0 else {}
+
+    healthy = ntp_status == 'active' and 'stratum' in tracking_info
+    return jsonify({
+        'status': 'healthy' if healthy else 'unhealthy',
+        'ntp_service': ntp_status,
+        'offset': tracking_info.get('offset', 'N/A'),
+        'jitter': tracking_info.get('jitter', 'N/A'),
+        'stratum': tracking_info.get('stratum', 'N/A')
+    })
+
+# ==============================================
+# NTP状态接口
+# ==============================================
+
+@app.route('/api/ntp/status', methods=['GET'])
+def ntp_status():
+    """获取NTP同步状态"""
+    rc, out, err = run(['chronyc', 'tracking'])
+    if rc != 0:
+        return jsonify({'status': 'error', 'message': err or 'chronyc 执行失败'}), 500
+    return jsonify(parse_chronyc_output(out))
+
+@app.route('/api/ntp/sources', methods=['GET'])
+def ntp_sources():
+    """获取NTP时间源列表"""
+    rc, out, err = run(['chronyc', 'sources', '-v'])
+    if rc != 0:
+        return jsonify({'status': 'error', 'message': err or 'chronyc 执行失败'}), 500
+    return jsonify({'sources': parse_sources_output(out)})
+
+@app.route('/api/ntp/clients', methods=['GET'])
+def ntp_clients():
+    """获取连接的客户端列表"""
+    rc, out, err = run(['chronyc', 'clients'])
+    if rc != 0:
+        return jsonify({'status': 'error', 'message': err or 'chronyc 执行失败'}), 500
+    return jsonify({'clients': parse_clients_output(out)})
+
+# ==============================================
+# 集群状态接口
+# ==============================================
+
+def get_local_role():
+    """判断本节点角色：优先看本机是否持有 VIP，其次看 keepalived 状态"""
+    # 1. 本机是否持有 VIP（最可靠的判据）
+    rc, out, _ = run(['ip', 'addr', 'show'])
+    if rc == 0 and VIP_ADDRESS in out:
+        return 'master'
+
+    # 2. 查询 keepalived 最近的 VRRP 状态切换事件
+    rc, out, _ = run(['journalctl', '-u', 'keepalived', '-n', '50', '--no-pager', '-o', 'cat'])
+    if rc == 0:
+        if 'Entering MASTER STATE' in out:
+            return 'master'
+        if 'Entering BACKUP STATE' in out:
+            return 'backup'
+
+    return 'backup'
+
+@app.route('/api/cluster/status', methods=['GET'])
+def cluster_status():
+    """获取集群状态"""
+    role = get_local_role()
+
+    # 集群健康：调用监控脚本
+    rc, _, _ = run(['/opt/ntp-server/scripts/cluster_monitor.sh', 'check'])
+    health = 'healthy' if rc == 0 else 'unhealthy'
+
+    # 探测各节点在线状态与同步情况（通过 chronyc 查询远端节点）
+    nodes = []
+    for node in CLUSTER_NODES:
+        rc, out, _ = run(['ping', '-c', '1', '-W', '1', node['ip']])
+        online = rc == 0
+        node_info = {
+            'name': node['name'],
+            'ip': node['ip'],
+            'role': 'master' if node['ip'] == get_master_ip() else 'backup',
+            'status': 'online' if online else 'offline',
+            'synced': False
+        }
+        # 尝试查询远端 chrony 状态
+        if online:
+            rc, out, _ = run(['chronyc', '-h', node['ip'], 'tracking'])
+            if rc == 0:
+                node_info['synced'] = True
+        nodes.append(node_info)
+
+    return jsonify({
+        'role': role,
+        'has_vip': VIP_ADDRESS in run(['ip', 'addr', 'show'])[1],
+        'health': health,
+        'vip_address': VIP_ADDRESS,
+        'cluster_nodes': nodes
+    })
+
+def get_master_ip():
+    """获取当前主节点IP（简化实现：VIP 持有者）"""
+    rc, out, _ = run(['ip', 'addr', 'show'])
+    if rc == 0 and VIP_ADDRESS in out:
+        return get_local_ip()
+    # VIP 不在本机时，默认对端为主（可按需完善）
+    for node in CLUSTER_NODES:
+        if node['ip'] != get_local_ip():
+            return node['ip']
+    return ''
+
+def get_local_ip():
+    """获取本机集群网口IP"""
+    rc, out, _ = run(['hostname', '-I'])
+    if rc == 0:
+        ips = out.split()
+        for ip in ips:
+            if ip.startswith('10.0.0.'):
+                return ip
+        return ips[0] if ips else ''
+    return ''
+
+# ==============================================
+# 系统信息接口
+# ==============================================
+
+@app.route('/api/system/info', methods=['GET'])
+def system_info():
+    """获取系统信息"""
+    try:
+        # CPU 使用率（读取 /proc/stat 两次采样）
+        cpu_usage = get_cpu_usage()
+
+        # 内存信息（读取 /proc/meminfo，比解析 free 更稳定）
+        meminfo = {}
+        with open('/proc/meminfo') as f:
+            for line in f:
+                parts = line.split()
+                meminfo[parts[0].rstrip(':')] = int(parts[1])  # kB
+        mem_total = meminfo.get('MemTotal', 0) / 1024
+        mem_available = meminfo.get('MemAvailable', 0) / 1024
+        mem_used = mem_total - mem_available
+        mem_percent = int(mem_used / mem_total * 100) if mem_total > 0 else 0
+
+        # 磁盘信息
+        usage = shutil.disk_usage('/')
+        disk_percent = int(usage.used / usage.total * 100)
+
+        # 负载
+        load1, load5, load15 = os.getloadavg()
+
+        # 运行时间
+        with open('/proc/uptime') as f:
+            uptime_sec = float(f.read().split()[0])
+        days = int(uptime_sec // 86400)
+        hours = int(uptime_sec % 86400 // 3600)
+        minutes = int(uptime_sec % 3600 // 60)
+
+        return jsonify({
+            'cpu_usage': f"{cpu_usage}%",
+            'memory': {
+                'total': f"{mem_total:.0f} MB",
+                'used': f"{mem_used:.0f} MB",
+                'percent': f"{mem_percent}%"
+            },
+            'disk_usage': f"{disk_percent}%",
+            'load': f"{load1:.2f}",
+            'uptime': f"{days}天 {hours}小时 {minutes}分钟"
+        })
+    except Exception as e:
+        return jsonify({'status': 'error', 'message': str(e)}), 500
+
+_last_cpu = None
+
+def get_cpu_usage():
+    """两次采样 /proc/stat 计算CPU使用率"""
+    global _last_cpu
+    def read_cpu():
+        with open('/proc/stat') as f:
+            parts = f.readline().split()[1:]
+        vals = list(map(int, parts))
+        idle = vals[3] + vals[4]  # idle + iowait
+        total = sum(vals)
+        return idle, total
+
+    cur_idle, cur_total = read_cpu()
+    if _last_cpu is None:
+        _last_cpu = (cur_idle, cur_total)
+        return 0.0
+
+    last_idle, last_total = _last_cpu
+    _last_cpu = (cur_idle, cur_total)
+
+    idle_delta = cur_idle - last_idle
+    total_delta = cur_total - last_total
+    if total_delta == 0:
+        return 0.0
+    usage = (1 - idle_delta / total_delta) * 100
+    return round(usage, 1)
+
+# ==============================================
+# 操作接口（需要 Bearer Token）
+# ==============================================
+
+@app.route('/api/ntp/sync', methods=['POST'])
+def sync_time():
+    """手动同步时间"""
+    auth_err = require_token()
+    if auth_err:
+        return auth_err
+
+    rc, out, err = run(['chronyc', 'makestep'])
+    if rc == 0:
+        return jsonify({'status': 'success', 'message': '时间同步成功'})
+    return jsonify({'status': 'error', 'message': err}), 500
+
+@app.route('/api/ntp/restart', methods=['POST'])
+def restart_ntp():
+    """重启NTP服务"""
+    auth_err = require_token()
+    if auth_err:
+        return auth_err
+
+    rc, out, err = run(['systemctl', 'restart', 'chronyd'])
+    if rc == 0:
+        return jsonify({'status': 'success', 'message': 'NTP服务已重启'})
+    return jsonify({'status': 'error', 'message': err}), 500
+
+# ==============================================
+# 告警接收（Alertmanager webhook）
+# ==============================================
+
+ALERT_LOG = '/var/log/ntp-alerts.log'
+
+@app.route('/api/alerts', methods=['POST'])
+def receive_alerts():
+    """接收 Alertmanager 发送的告警并记录"""
+    try:
+        alerts = request.get_json(force=True, silent=True) or {}
+        with open(ALERT_LOG, 'a') as f:
+            f.write(json.dumps({
+                'received_at': time.strftime('%Y-%m-%d %H:%M:%S'),
+                'alerts': alerts
+            }, ensure_ascii=False) + '\n')
+        return jsonify({'status': 'ok'})
+    except Exception as e:
+        return jsonify({'status': 'error', 'message': str(e)}), 500
+
+# ==============================================
+# 辅助函数
+# ==============================================
+
+def parse_chronyc_output(output):
+    """解析chronyc tracking输出"""
+    info = {}
+    for line in output.split('\n'):
+        line = line.strip()
+        if not line:
+            continue
+        # 用冒号分割键值，兼容不同版本 chrony 的输出格式
+        if ':' in line:
+            key, _, value = line.partition(':')
+            key = key.strip().lower().replace(' ', '_')
+            value = value.strip()
+            info[key] = value
+    # 统一常用字段命名
+    if 'offset' in info:
+        info['offset'] = info['offset'].split()[0]
+    if 'jitter' in info:
+        info['jitter'] = info['jitter'].split()[0]
+    if 'stratum' in info:
+        m = re.search(r'\d+', info['stratum'])
+        if m:
+            info['stratum'] = m.group()
+    if 'refid' in info:
+        info['refid'] = info['refid'].split()[0]
+    return info
+
+def parse_sources_output(output):
+    """解析chronyc sources输出"""
+    sources = []
+    lines = output.split('\n')[2:]
+    for line in lines:
+        if line.strip():
+            parts = line.split()
+            if len(parts) >= 5:
+                sources.append({
+                    'address': parts[3],
+                    'status': parts[0],
+                    'stratum': parts[2],
+                    'offset': parts[4]
+                })
+    return sources
+
+def parse_clients_output(output):
+    """解析chronyc clients输出"""
+    clients = []
+    lines = output.split('\n')[2:]
+    for line in lines:
+        if line.strip():
+            parts = line.split()
+            if len(parts) >= 5:
+                clients.append({
+                    'ip': parts[0],
+                    'port': parts[1],
+                    'host': parts[2],
+                    'stratum': parts[3],
+                    'poll': parts[4]
+                })
+    return clients
+
+# ==============================================
+# 启动服务
+# ==============================================
+
+if __name__ == '__main__':
+    # 开发模式；生产部署请用 gunicorn 并绑定 127.0.0.1，由 nginx 反代
+    app.run(host='127.0.0.1', port=5000, debug=False)

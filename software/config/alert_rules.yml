@@ -1,0 +1,100 @@
+# NTP时钟服务器 告警规则配置
+# 版本: v1.0
+# 日期: 2026-04-29
+
+groups:
+  - name: ntp_alerts
+    rules:
+      # NTP时间同步异常
+      - alert: NTPOffsetHigh
+        expr: ntp_offset > 100
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "NTP时间同步异常"
+          description: "NTP偏移量超过100ms"
+
+      # NTP层级过高
+      - alert: NTPStratumHigh
+        expr: ntp_stratum > 5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "NTP层级过高"
+          description: "NTP层级为 {{ $value }}"
+
+      # NTP抖动过大
+      - alert: NTPJitterHigh
+        expr: ntp_jitter > 50
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "NTP抖动过大"
+          description: "NTP抖动为 {{ $value }}ms"
+
+  - name: system_alerts
+    rules:
+      # CPU温度过高
+      - alert: CPUTemperatureHigh
+        expr: node_hwmon_temp_celsius > 70
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "CPU温度过高"
+          description: "CPU温度为 {{ $value }}°C"
+
+      # 内存使用率过高
+      - alert: MemoryUsageHigh
+        expr: 100 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes * 100) > 90
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "内存使用率过高"
+          description: "内存使用率为 {{ $value }}%"
+
+      # 磁盘使用率过高
+      - alert: DiskUsageHigh
+        expr: 100 - (node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"} * 100) > 90
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "磁盘使用率过高"
+          description: "磁盘使用率为 {{ $value }}%"
+
+      # 系统负载过高
+      - alert: SystemLoadHigh
+        expr: node_load1 > 4
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "系统负载过高"
+          description: "系统1分钟负载为 {{ $value }}"
+
+  - name: network_alerts
+    rules:
+      # 网络接口状态异常
+      - alert: NetworkInterfaceDown
+        expr: node_network_up == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "网络接口断开"
+          description: "网络接口 {{ $labels.device }} 已断开"
+
+      # 网络丢包率过高
+      - alert: NetworkPacketLossHigh
+        expr: sum(rate(node_network_transmit_drop_total[5m])) / sum(rate(node_network_transmit_packets_total[5m])) > 0.01
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "网络丢包率过高"
+          description: "网络丢包率为 {{ $value }}%"
