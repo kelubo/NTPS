@@ -46,7 +46,7 @@ groups:
           summary: "NTP抖动过大"
           description: "NTP抖动为 {{ $value }}s（阈值 0.05s）"
 
-      # PPS 信号故障（仅在已启用 PPS 的节点生效；-1=未启用不告警）
+      # PPS 信号故障（0=未启用不告警，2=设备故障）
       - alert: NTPPPSFault
         expr: ntp_pps_available == 2
         for: 2m

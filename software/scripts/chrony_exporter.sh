@@ -62,11 +62,13 @@ main() {
         "Normal") LEAP_SYNC=1 ;;
     esac
 
-    # PPS 状态检测（无 /dev/pps0 视为未启用，指标为 -1 区分"未启用"与"故障"）
-    PPS_AVAILABLE=0   # 0=未启用 1=正常 2=异常
+    # PPS 状态检测（0=未启用 1=正常 2=故障）
+    # 注意：ppstest 正常输出为 "source 0 - assert <epoch>, sequence: <n> ..."，
+    #       输出在 stdout 且不含 "pulse" 字样，须匹配 "assert .*sequence:"
+    PPS_AVAILABLE=0
     if [ -e /dev/pps0 ]; then
         if command -v ppstest &>/dev/null; then
-            if timeout 3 ppstest /dev/pps0 2>/dev/null | grep -q pulse; then
+            if timeout 3 ppstest /dev/pps0 2>/dev/null | grep -q "assert .*sequence:"; then
                 PPS_AVAILABLE=1
             else
                 PPS_AVAILABLE=2
@@ -107,7 +109,7 @@ ntp_poll_seconds $POLL
 # HELP ntp_leap_sync Leap status (1 = Normal/synchronized, 0 = not synchronized)
 # TYPE ntp_leap_sync gauge
 ntp_leap_sync $LEAP_SYNC
-# HELP ntp_pps_available PPS signal status (-1 = not configured, 1 = OK, 2 = faulty)
+# HELP ntp_pps_available PPS signal status (0 = not configured, 1 = OK, 2 = faulty)
 # TYPE ntp_pps_available gauge
 ntp_pps_available $PPS_AVAILABLE
 EOF

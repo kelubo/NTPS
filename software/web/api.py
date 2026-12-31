@@ -1,8 +1,9 @@
 # NTP集群 - RESTful API接口
 # 版本: v1.1
 # 日期: 2026-12-31
-# v1.1 变更:
-#   - 增加 Bearer Token 认证（保护写操作接口）
+# v1.2 变更:
+#   - 新增 /api/pps/status 接口（PPS 信号状态，与 ntp_pps_available 指标对齐）
+#   - v1.1: 增加 Bearer Token 认证（保护写操作接口）
 #   - 修复集群角色判断：通过 keepalived 状态 + VIP 实际持有判断
 #   - 修复集群节点列表：从配置读取，不再硬编码
 #   - 修复 system/info 解析脆弱性（改用 /proc 与 df 稳定输出）
@@ -103,6 +104,74 @@ def ntp_clients():
     if rc != 0:
         return jsonify({'status': 'error', 'message': err or 'chronyc 执行失败'}), 500
     return jsonify({'clients': parse_clients_output(out)})
+
+# ==============================================
+# PPS 信号状态接口
+# ==============================================
+
+PPS_DEVICE = '/dev/pps0'
+
+@app.route('/api/pps/status', methods=['GET'])
+def pps_status():
+    """获取 GPS PPS 信号状态（code 与 ntp_pps_available 指标一致：0=未启用 1=正常 2=故障）"""
+    if not os.path.exists(PPS_DEVICE):
+        return jsonify({
+            'code': 0,
+            'status': 'disabled',
+            'device': PPS_DEVICE,
+            'module_loaded': False,
+            'pulse_detected': False,
+            'sequence': None,
+            'chrony_source': None,
+            'message': '未启用（无 /dev/pps0）'
+        })
+
+    rc, out, _ = run(['lsmod'])
+    module_loaded = rc == 0 and 'pps_' in out
+
+    # ppstest 正常输出为 "source 0 - assert <epoch>, sequence: <n> ..."
+    pulse_detected = False
+    sequence = None
+    if shutil.which('ppstest'):
+        try:
+            probe = subprocess.run(['timeout', '3', 'ppstest', PPS_DEVICE],
+                                   capture_output=True, text=True, timeout=5)
+            m = re.search(r'assert\s+[\d.]+,\s*sequence:\s*(\d+)', probe.stdout)
+            if m:
+                pulse_detected = True
+                sequence = int(m.group(1))
+        except Exception:
+            pass
+    else:
+        # 无 ppstest 时退化为检查 chrony 是否引用 PPS 源
+        rc, out, _ = run(['chronyc', 'sources'])
+        pulse_detected = rc == 0 and 'PPS' in out
+
+    # 提取 chrony 中 PPS 源的状态字符（#=已选中、+=可选、^?=不可达等）
+    chrony_source = None
+    rc, out, _ = run(['chronyc', 'sources'])
+    if rc == 0:
+        for line in out.splitlines():
+            if 'PPS' in line or ' GPS ' in line:
+                chrony_source = line.strip()
+                break
+
+    ok = pulse_detected
+    code = 1 if ok else 2
+    message = '信号正常' if ok else '设备存在但无脉冲信号（检查 GPS 天线/接线/pps 模块）'
+    if not module_loaded:
+        message += '；注意：lsmod 未见 pps_* 模块（若已内建至内核可忽略）'
+
+    return jsonify({
+        'code': code,
+        'status': 'ok' if ok else 'fault',
+        'device': PPS_DEVICE,
+        'module_loaded': module_loaded,
+        'pulse_detected': pulse_detected,
+        'sequence': sequence,
+        'chrony_source': chrony_source,
+        'message': message
+    })
 
 # ==============================================
 # 集群状态接口

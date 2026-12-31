@@ -241,6 +241,46 @@
             background: rgba(255, 100, 100, 0.15);
             border-left: 4px solid #ff6464;
         }
+
+        .pps-ok {
+            color: #00ff88;
+        }
+
+        .pps-fault {
+            color: #ff6464;
+        }
+
+        .pps-disabled {
+            color: #aaa;
+        }
+
+        .token-row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 15px;
+            flex-wrap: wrap;
+        }
+
+        .token-row label {
+            color: #aaa;
+            font-size: 13px;
+        }
+
+        .token-row input {
+            background: rgba(0, 0, 0, 0.3);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 6px;
+            padding: 8px 12px;
+            color: #fff;
+            min-width: 260px;
+            font-family: 'Courier New', monospace;
+        }
+
+        .token-hint {
+            color: #888;
+            font-size: 12px;
+        }
     </style>
 </head>
 <body>
@@ -338,6 +378,26 @@
                     <span class="value" id="cluster-health">--</span>
                 </div>
             </div>
+
+            <div class="card">
+                <h3>PPS 时间基准（GPS）</h3>
+                <div class="metric">
+                    <span class="label">PPS 状态</span>
+                    <span class="value pps-disabled" id="pps-status">--</span>
+                </div>
+                <div class="metric">
+                    <span class="label">设备节点</span>
+                    <span class="value" id="pps-device">--</span>
+                </div>
+                <div class="metric">
+                    <span class="label">脉冲序列</span>
+                    <span class="value" id="pps-sequence">--</span>
+                </div>
+                <div class="metric">
+                    <span class="label">chrony 源</span>
+                    <span class="value" id="pps-source">--</span>
+                </div>
+            </div>
         </div>
         
         <div class="card" style="margin-top: 20px;">
@@ -381,6 +441,11 @@
         
         <div class="card" style="margin-top: 20px;">
             <h3>系统操作</h3>
+            <div class="token-row">
+                <label for="api-token">API Token</label>
+                <input type="password" id="api-token" placeholder="输入服务端 NTP_API_TOKEN" autocomplete="off">
+                <span class="token-hint">写操作需 Bearer Token（与登录密码不同，见 config/api.service）</span>
+            </div>
             <button class="btn" id="btn-sync" onclick="syncTime()">立即同步时间</button>
             <button class="btn danger" id="btn-restart" onclick="restartService()">重启NTP服务</button>
             <div id="action-result"></div>
@@ -406,14 +471,45 @@
             document.getElementById('current-date').textContent = dateStr;
         }
         
-        // 通用请求封装
+        // API Token（仅存于当前会话，写操作需要）
+        function getApiToken() {
+            const input = document.getElementById('api-token');
+            if (input.value.trim()) {
+                sessionStorage.setItem('ntp_api_token', input.value.trim());
+                return input.value.trim();
+            }
+            return (sessionStorage.getItem('ntp_api_token') || '').trim();
+        }
+
+        function ensureApiToken() {
+            const input = document.getElementById('api-token');
+            if (!input.value) {
+                const saved = sessionStorage.getItem('ntp_api_token');
+                if (saved) input.value = saved;
+            }
+            if (!getApiToken()) {
+                showResult('请先在上方填写 API Token（由服务端 NTP_API_TOKEN 设置）', true);
+                input.focus();
+                return false;
+            }
+            return true;
+        }
+
+        // 通用请求封装（写操作自动附加 Bearer Token）
         async function api(path, options = {}) {
-            const resp = await fetch(API_BASE + path, {
-                headers: { 'Content-Type': 'application/json' },
-                ...options
-            });
+            const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
+            const token = getApiToken();
+            if (options.method && options.method.toUpperCase() !== 'GET' && token) {
+                headers['Authorization'] = 'Bearer ' + token;
+            }
+            const resp = await fetch(API_BASE + path, { ...options, headers });
             if (!resp.ok) {
-                throw new Error('HTTP ' + resp.status);
+                let msg = 'HTTP ' + resp.status;
+                try {
+                    const body = await resp.json();
+                    if (body.message) msg += ': ' + body.message;
+                } catch (e) { /* 忽略非 JSON 响应 */ }
+                throw new Error(msg);
             }
             return resp.json();
         }
@@ -541,6 +637,27 @@
             }
         }
         
+        // 更新 PPS 时间基准状态
+        async function updatePpsStatus() {
+            try {
+                const info = await api('/pps/status');
+                const labelMap = { 0: '未启用', 1: '✓ 信号正常', 2: '✗ 信号故障' };
+                const classMap = { 0: 'pps-disabled', 1: 'pps-ok', 2: 'pps-fault' };
+
+                const el = document.getElementById('pps-status');
+                el.textContent = labelMap[info.code] || '--';
+                el.className = 'value ' + (classMap[info.code] || 'pps-disabled');
+                el.title = info.message || '';
+
+                document.getElementById('pps-device').textContent = info.device || '--';
+                document.getElementById('pps-sequence').textContent =
+                    info.sequence !== null && info.sequence !== undefined ? info.sequence : '--';
+                document.getElementById('pps-source').textContent = info.chrony_source || '--';
+            } catch (e) {
+                document.getElementById('pps-status').textContent = '无法获取';
+            }
+        }
+
         // 更新运行时间
         async function updateUptime() {
             try {
@@ -559,12 +676,14 @@
                 updateClientCount(),
                 updatePeersTable(),
                 updateClusterStatus(),
+                updatePpsStatus(),
                 updateUptime()
             ]);
         }
         
         // 同步时间
         async function syncTime() {
+            if (!ensureApiToken()) return;
             const btn = document.getElementById('btn-sync');
             btn.disabled = true;
             showResult('正在执行时间同步...', false);
@@ -582,6 +701,7 @@
         
         // 重启服务
         async function restartService() {
+            if (!ensureApiToken()) return;
             if (!confirm('确定要重启NTP服务吗？')) return;
             
             const btn = document.getElementById('btn-restart');
@@ -599,6 +719,8 @@
         }
         
         // 启动
+        const savedToken = sessionStorage.getItem('ntp_api_token');
+        if (savedToken) document.getElementById('api-token').value = savedToken;
         setInterval(updateTime, 1000);
         updateTime();
         updateAll();

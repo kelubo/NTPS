@@ -135,7 +135,7 @@
    - 验证 PPS 信号：
      ```bash
      ppstest /dev/pps0
-     # 正常应持续输出 pulse 计数，每秒递增
+     # 正常应持续输出 "source 0 - assert <epoch>, sequence: <n>" 行，每秒递增
      ```
    - 若使用 GPIO PPS，需在 `/boot/firmware/config.txt`（树莓派类）或设备树中配置 `pps-gpio`；
      x86 平台参考主板文档将 PPS 信号接入 GPIO 并加载 `pps-gpio` 模块。

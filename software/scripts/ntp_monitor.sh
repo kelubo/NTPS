@@ -111,14 +111,14 @@ check_pps() {
     # 检查 PPS 内核模块与设备
     if ! lsmod 2>/dev/null | grep -q pps; then
         log "PPS: 内核模块未加载 ✗"
-        send_alert "PPS 内核模块未加载（pps_device/pps_lddisc）"
+        send_alert "PPS 内核模块未加载（pps_core/pps_gpio/pps_ldisc）"
         return 1
     fi
 
-    # 用 ppstest 检测脉冲（3秒采样，有脉冲计数增长即正常）
+    # 用 ppstest 检测脉冲（ppstest 正常输出含 "assert ... sequence:"，不含 "pulse" 字样）
     if command -v ppstest &>/dev/null; then
         PPS_OUT=$(timeout 5 ppstest /dev/pps0 2>/dev/null | head -5)
-        if echo "$PPS_OUT" | grep -q "pulse"; then
+        if echo "$PPS_OUT" | grep -q "assert .*sequence:"; then
             log "PPS: 信号正常 ✓"
         else
             log "PPS: 无脉冲信号 ✗"
@@ -202,7 +202,7 @@ show_summary() {
     echo "【PPS状态】"
     if [ -e /dev/pps0 ]; then
         if command -v ppstest &>/dev/null; then
-            PPS_PULSE=$(timeout 3 ppstest /dev/pps0 2>/dev/null | grep -c pulse)
+            PPS_PULSE=$(timeout 3 ppstest /dev/pps0 2>/dev/null | grep -c "assert .*sequence:")
             if [ "$PPS_PULSE" -gt 0 ]; then
                 echo "PPS: ✓ 信号正常"
             else

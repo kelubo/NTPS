@@ -45,7 +45,7 @@ GPS 天线（室外，供电）
    │                              │
    │                             是
    │                              ↓
-   ├─ ppstest /dev/pps0 是否持续输出 pulse？ ─── 否 ──> 见 §2.2 无脉冲
+   ├─ ppstest /dev/pps0 是否持续输出 assert/sequence 行？ ─── 否 ──> 见 §2.2 无脉冲
    │                                              │
    │                                             是
    │                                              ↓
@@ -163,7 +163,7 @@ systemctl status gpsd ptpd     # 时间码进程是否存活
 
 ```bash
 ls -l /dev/pps0                              # ① 设备节点存在
-ppstest /dev/pps0                            # ② 每秒稳定输出 pulse
+ppstest /dev/pps0                            # ② 每秒稳定输出 assert/sequence 行
 chronyc sources -v | grep -E 'PPS|^\^#'      # ③ PPS 源状态为 #
 chronyc tracking | grep -E 'Reference|Stratum|Leap'  # ④ Refid=GPS/PPS，Leap=Normal
 /opt/ntp-server/scripts/ntp_monitor.sh check # ⑤ 监控脚本无 PPS 告警
