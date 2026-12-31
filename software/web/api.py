@@ -1,9 +1,12 @@
 # NTP集群 - RESTful API接口
-# 版本: v1.1
+# 版本: v1.3
 # 日期: 2026-12-31
+# v1.3 变更:
+#   - 新增 /api/time HTTP 时间接口（epoch + ISO8601 UTC，供脚本/IoT 粗同步）
 # v1.2 变更:
 #   - 新增 /api/pps/status 接口（PPS 信号状态，与 ntp_pps_available 指标对齐）
-#   - v1.1: 增加 Bearer Token 认证（保护写操作接口）
+# v1.1 变更:
+#   - 增加 Bearer Token 认证（保护写操作接口）
 #   - 修复集群角色判断：通过 keepalived 状态 + VIP 实际持有判断
 #   - 修复集群节点列表：从配置读取，不再硬编码
 #   - 修复 system/info 解析脆弱性（改用 /proc 与 df 稳定输出）
@@ -17,6 +20,7 @@ import os
 import re
 import shutil
 import time
+from datetime import datetime, timezone
 
 app = Flask(__name__)
 
@@ -112,6 +116,29 @@ def ntp_clients():
     if rc != 0:
         return jsonify({'status': 'error', 'message': err or 'chronyc 执行失败'}), 500
     return jsonify({'clients': parse_clients_output(out)})
+
+# ==============================================
+# HTTP 时间接口（非标准时间协议，供脚本/IoT 粗同步）
+# ==============================================
+
+@app.route('/api/time', methods=['GET'])
+def http_time():
+    """返回当前 UTC 时间（epoch 秒 + ISO8601，微秒精度）。
+
+    精度受 HTTP 往返与应用延迟影响，仅用于粗同步/对时校验；
+    精密同步仍应使用 NTP（UDP 123）。
+    """
+    now = time.time()
+    resp = jsonify({
+        'epoch': round(now, 6),
+        'iso8601': datetime.fromtimestamp(now, tz=timezone.utc)
+                           .isoformat(timespec='microseconds')
+                           .replace('+00:00', 'Z'),
+        'timezone': 'UTC',
+    })
+    # 时间接口不需要缓存
+    resp.headers['Cache-Control'] = 'no-store'
+    return resp
 
 # ==============================================
 # PPS 信号状态接口

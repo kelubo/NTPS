@@ -189,6 +189,13 @@ if command -v curl &>/dev/null; then
     CODE=$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 http://127.0.0.1:5000/api/pps/status)
     [ "$CODE" = "200" ] && ok "API /api/pps/status 200" || ng "API /api/pps/status 返回 HTTP $CODE"
 
+    TIME_JSON=$(curl -s --max-time 3 http://127.0.0.1:5000/api/time)
+    if echo "$TIME_JSON" | grep -q '"epoch"'; then
+        ok "API /api/time 正常（HTTP 时间接口）"
+    else
+        ng "API /api/time 异常: ${TIME_JSON:0:80}"
+    fi
+
     CODE=$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 http://127.0.0.1/)
     case "$CODE" in
         200) ok "Web 首页 200（Basic Auth 未启用或已通过）" ;;

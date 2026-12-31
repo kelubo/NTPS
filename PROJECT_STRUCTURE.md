@@ -14,6 +14,7 @@ NTPS/
 │   ├── operations_manual.md     # 运维手册
 │   ├── chrony_auth_guide.md     # NTP 认证配置指南（对称密钥 / NTS）
 │   ├── pps_troubleshooting.md   # PPS 故障排查指南
+│   ├── protocol_options.md      # 其他时间协议扩展（HTTP/RFC 868/PTP GM/hwtimestamp）
 │   └── optimization_log.md      # 审查与优化记录
 ├── software/
 │   ├── config/                  # 配置文件
@@ -32,6 +33,10 @@ NTPS/
 │   │   ├── api.service                     # ntp-api systemd unit（gunicorn）
 │   │   ├── node_exporter.service.d/
 │   │   │   └── textfile.conf               # node_exporter textfile collector drop-in
+│   │   ├── xinetd.d/
+│   │   │   ├── time-stream                 # RFC 868 Time TCP 37（rdate，可选）
+│   │   │   └── time-dgram                  # RFC 868 Time UDP 37（可选）
+│   │   ├── ptp4l.conf.example              # linuxptp PTP Grandmaster 配置示例
 │   │   ├── prometheus.yml                  # Prometheus 配置
 │   │   ├── alert_rules.yml                 # 告警规则
 │   │   ├── alertmanager.yml                # Alertmanager 配置
@@ -72,6 +77,7 @@ NTPS/
 | Web 管理 | `nginx (Basic Auth)` → `/api/` → `ntp-api` (127.0.0.1:5000) | 写操作需 Bearer Token |
 | 集群高可用 | `cluster_deploy.sh` + keepalived | VIP 192.168.1.200，主从切换 |
 | NTS 证书 | `scripts/generate_nts_certs.sh <域名/IP>` | 内部 CA + 服务器证书（含 SAN） |
+| HTTP 时间接口 | `GET /api/time` | epoch + ISO8601 UTC（nginx `/api/` 反代） |
 
 ## 硬件规格
 

@@ -15,6 +15,8 @@
   覆盖偏移/抖动/层级/同步状态/PPS 故障
 - **Web 管理**：Nginx Basic Auth + REST API（写操作 Bearer Token），实时展示同步状态、
   PPS 基准、集群节点与系统资源
+- **可扩展时间协议**：HTTP `/api/time`（已内置）、RFC 868 Time（xinetd 片段）、
+  NTS、PTP Grandmaster 示例（见 `docs/protocol_options.md`）
 - **安全与认证**：NTS（自签证书生成脚本）/ 对称密钥双方案、防火墙最小放行、
   API 仅监听 127.0.0.1
 - **可运维**：配置预检、部署自检、定时备份（可选异地同步）、日志轮转、
@@ -32,6 +34,7 @@ NTPS/
 │   ├── operations_manual.md        # 运维手册
 │   ├── chrony_auth_guide.md        # NTP 认证配置指南（对称密钥 / NTS）
 │   ├── pps_troubleshooting.md      # PPS 故障排查指南
+│   ├── protocol_options.md         # 其他时间协议扩展（HTTP / RFC 868 / PTP GM / hwtimestamp）
 │   └── optimization_log.md         # 审查与优化记录
 ├── software/
 │   ├── config/     # 配置文件（chrony/keepalived/nginx/prometheus/...）
@@ -57,6 +60,7 @@ NTPS/
 mkdir -p /opt/ntp-server/{config,scripts,web}
 cp software/config/* /opt/ntp-server/config/
 cp -r software/config/node_exporter.service.d /opt/ntp-server/config/
+cp -r software/config/xinetd.d /opt/ntp-server/config/
 cp software/scripts/* /opt/ntp-server/scripts/
 cp software/web/* /opt/ntp-server/web/
 chmod +x /opt/ntp-server/scripts/*.sh
@@ -129,6 +133,7 @@ chmod +x /opt/ntp-server/scripts/*.sh
 | 修改 chrony 配置前预检 | `scripts/validate_config.sh <conf> --strict` |
 | 配置 NTP 认证 / NTS 证书 | `docs/chrony_auth_guide.md`、`scripts/generate_nts_certs.sh` |
 | PPS 没信号 / 告警排查 | `docs/pps_troubleshooting.md` |
+| 扩展 HTTP / RFC 868 / PTP 等其他时间协议 | `docs/protocol_options.md` |
 | 集群架构与切换 | `docs/cluster_architecture.md` |
 | 日常运维 / 故障处理 | `docs/operations_manual.md` |
 | 历史优化记录 | `docs/optimization_log.md` |
