@@ -398,6 +398,26 @@
                     <span class="value" id="pps-source">--</span>
                 </div>
             </div>
+
+            <div class="card">
+                <h3>GNSS 卫星状态</h3>
+                <div class="metric">
+                    <span class="label">gpsd 定位</span>
+                    <span class="value pps-disabled" id="gnss-status">--</span>
+                </div>
+                <div class="metric">
+                    <span class="label">使用卫星</span>
+                    <span class="value" id="gnss-sats">--</span>
+                </div>
+                <div class="metric">
+                    <span class="label">定位模式</span>
+                    <span class="value" id="gnss-fix">--</span>
+                </div>
+                <div class="metric">
+                    <span class="label">位置</span>
+                    <span class="value" id="gnss-pos">--</span>
+                </div>
+            </div>
         </div>
         
         <div class="card" style="margin-top: 20px;">
@@ -658,6 +678,40 @@
             }
         }
 
+        // 更新 GNSS 卫星状态（与 gnss_check.sh 判据一致：定位卫星数 ≥4 为正常）
+        async function updateGnssStatus() {
+            const el = document.getElementById('gnss-status');
+            try {
+                const info = await api('/gnss/status');
+                if (!info.gpsd_active) {
+                    el.textContent = '未启用';
+                    el.className = 'value pps-disabled';
+                } else if (info.satellites_used >= 4) {
+                    el.textContent = '✓ 已定位';
+                    el.className = 'value pps-ok';
+                } else if (info.satellites_used >= 1) {
+                    el.textContent = '△ 卫星偏少';
+                    el.className = 'value pps-disabled';
+                } else {
+                    el.textContent = '✗ 未定位';
+                    el.className = 'value pps-fault';
+                }
+                el.title = info.message || '';
+
+                document.getElementById('gnss-sats').textContent =
+                    info.available ? `${info.satellites_used} / ${info.satellites_visible}` : '--';
+                const fixMap = { '3d': '3D 定位', '2d': '2D 定位', 'no_fix': '无定位' };
+                document.getElementById('gnss-fix').textContent = fixMap[info.fix] || '--';
+                document.getElementById('gnss-pos').textContent =
+                    (info.lat !== null && info.lon !== null)
+                        ? `${Number(info.lat).toFixed(6)}, ${Number(info.lon).toFixed(6)}`
+                        : '--';
+            } catch (e) {
+                el.textContent = '无法获取';
+                el.className = 'value pps-disabled';
+            }
+        }
+
         // 更新运行时间
         async function updateUptime() {
             try {
@@ -677,6 +731,7 @@
                 updatePeersTable(),
                 updateClusterStatus(),
                 updatePpsStatus(),
+                updateGnssStatus(),
                 updateUptime()
             ]);
         }

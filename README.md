@@ -72,8 +72,8 @@ chmod +x /opt/ntp-server/scripts/*.sh
 #    /opt/ntp-server/scripts/ntp_init.sh --gps
 
 # 3. 部署后自检
-/opt/ntp-server/scripts/selfcheck.sh
-/opt/ntp-server/scripts/gnss_check.sh      # GNSS/PPS 专项（有 GPS 硬件时）
+/opt/ntp-server/scripts/selfcheck.sh      # 一站式验收（已自动调用 gnss_check.sh 做 GNSS 专项）
+/opt/ntp-server/scripts/gnss_check.sh      # GNSS/PPS 专项（有 GPS 硬件时单独跑）
 ```
 
 初始化脚本会自动生成 `/etc/ntp-api.env`（随机 API Token，权限 600）与补全

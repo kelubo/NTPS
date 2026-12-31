@@ -116,4 +116,17 @@
 
 ---
 
+## 六、GNSS 状态可视化与自检接入（2026-12-31）
+
+| 项 | 落地方式 |
+|----|----------|
+| **selfcheck 接入 GNSS 专项** | `selfcheck.sh` 新增第 6 节「GNSS 授时链路」：检测到 `/dev/ttyGNSS` 或 gpsd 运行时调用 `gnss_check.sh`，透传其 `PASS/WARN/FAIL` 汇总（FAIL 时打印明细）；未配置 GNSS 则 WARN 跳过。原 6/7/8 节顺延为 7/8/9 |
+| **GNSS 状态 API** | `api.py` v1.4 新增 `GET /api/gnss/status`：gpsd 是否运行、串口是否存在、`gpspipe -w -n 20` 解析 SKY 卫星数（used/visible）、TPV 定位模式（3d/2d/no_fix）、经纬度/海拔/时间；判据与 `gnss_check.sh` 一致（使用卫星 ≥4 判已定位） |
+| **Web GNSS 卡片** | `index.html` 新增「GNSS 卫星状态」卡片：定位状态（✓已定位 / △卫星偏少 / ✗未定位 / 未启用）、使用卫星 `used / visible`、定位模式、经纬度；随 `updateAll()` 刷新 |
+| **selfcheck API 检查** | 补 `/api/gnss/status` HTTP 200 检查 |
+
+验证：`bash -n selfcheck.sh`、`py_compile api.py`；用模拟 `gpspipe` 输出（6 颗 used / 9 visible、mode 3）跑 Flask test client，返回 `fix=3d, satellites_used=6, message=已定位：使用卫星 6 颗`。
+
+---
+
 **记录版本**: v1.0

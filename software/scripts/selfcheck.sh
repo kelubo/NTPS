@@ -1,6 +1,6 @@
 #!/bin/bash
 # NTP时钟服务器 - 部署后自检脚本
-# 版本: v1.0
+# 版本: v1.1（接入 gnss_check.sh 专项检查）
 # 日期: 2026-12-31
 #
 # 用途: 在 NTPS 服务器上一次性验收部署结果：服务状态、端口监听、时间同步、
@@ -131,7 +131,34 @@ else
 fi
 
 # ----------------------------------------------
-# 6. 指标采集链路
+# 6. GNSS 授时链路（NEO-M8T + gpsd）
+# ----------------------------------------------
+echo ""
+echo "【6. GNSS 授时链路】"
+SELF_DIR=$(cd "$(dirname "$0")" && pwd)
+GNSS_SCRIPT="/opt/ntp-server/scripts/gnss_check.sh"
+[ -x "$GNSS_SCRIPT" ] || GNSS_SCRIPT="$SELF_DIR/gnss_check.sh"
+
+if [ -e /dev/ttyGNSS ] || systemctl is-active --quiet gpsd 2>/dev/null; then
+    if [ -x "$GNSS_SCRIPT" ]; then
+        GNSS_OUT=$("$GNSS_SCRIPT" 2>&1)
+        GNSS_RC=$?
+        GNSS_SUM=$(echo "$GNSS_OUT" | grep '^结果:' | tail -1)
+        if [ "$GNSS_RC" -eq 0 ]; then
+            ok "gnss_check.sh 通过（${GNSS_SUM:-无汇总}）"
+        else
+            ng "gnss_check.sh 存在失败项（${GNSS_SUM:-无汇总}）"
+            echo "$GNSS_OUT" | sed 's/^/    /'
+        fi
+    else
+        ww "未找到 gnss_check.sh，跳过 GNSS 链路检查"
+    fi
+else
+    ww "未配置 GNSS（无 /dev/ttyGNSS 且 gpsd 未运行），跳过（详见 docs/hardware_build_1u.md）"
+fi
+
+# ----------------------------------------------
+# 7. 指标采集链路
 # ----------------------------------------------
 echo ""
 echo "【6. 指标采集链路】"
@@ -174,10 +201,10 @@ else
 fi
 
 # ----------------------------------------------
-# 7. API 与 Web
+# 8. API 与 Web
 # ----------------------------------------------
 echo ""
-echo "【7. API 与 Web】"
+echo "【8. API 与 Web】"
 if command -v curl &>/dev/null; then
     HEALTH=$(curl -s --max-time 3 http://127.0.0.1:5000/api/health)
     if echo "$HEALTH" | grep -q '"status": *"healthy"'; then
@@ -188,6 +215,9 @@ if command -v curl &>/dev/null; then
 
     CODE=$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 http://127.0.0.1:5000/api/pps/status)
     [ "$CODE" = "200" ] && ok "API /api/pps/status 200" || ng "API /api/pps/status 返回 HTTP $CODE"
+
+    CODE=$(curl -s -o /dev/null -w '%{http_code}' --max-time 8 http://127.0.0.1:5000/api/gnss/status)
+    [ "$CODE" = "200" ] && ok "API /api/gnss/status 200" || ng "API /api/gnss/status 返回 HTTP $CODE"
 
     TIME_JSON=$(curl -s --max-time 3 http://127.0.0.1:5000/api/time)
     if echo "$TIME_JSON" | grep -q '"epoch"'; then
@@ -214,10 +244,10 @@ else
 fi
 
 # ----------------------------------------------
-# 8. 定时任务与备份
+# 9. 定时任务与备份
 # ----------------------------------------------
 echo ""
-echo "【8. 定时任务与备份】"
+echo "【9. 定时任务与备份】"
 CRON_NOW=$(crontab -l 2>/dev/null)
 if echo "$CRON_NOW" | grep -q "chrony_exporter.sh"; then
     ok "crontab 已含 chrony_exporter.sh"

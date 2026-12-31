@@ -1,6 +1,8 @@
 # NTP集群 - RESTful API接口
-# 版本: v1.3
+# 版本: v1.4
 # 日期: 2026-12-31
+# v1.4 变更:
+#   - 新增 /api/gnss/status 接口（gpsd 卫星数/定位模式/经纬度，与 gnss_check.sh 判据一致）
 # v1.3 变更:
 #   - 新增 /api/time HTTP 时间接口（epoch + ISO8601 UTC，供脚本/IoT 粗同步）
 # v1.2 变更:
@@ -207,6 +209,93 @@ def pps_status():
         'chrony_source': chrony_source,
         'message': message
     })
+
+# ==============================================
+# GNSS 接收机状态接口（gpsd 卫星数 / 定位模式）
+# ==============================================
+
+GNSS_DEVICE = '/dev/ttyGNSS'
+
+@app.route('/api/gnss/status', methods=['GET'])
+def gnss_status():
+    """获取 GNSS 接收机状态（卫星数、定位模式、经纬度）
+
+    判据与 gnss_check.sh 一致：gpsd 运行 + 定位卫星数 >=4 视为正常。
+    依赖 gpspipe（gpsd-clients）；未安装时 available=false 并给出提示。
+    """
+    info = {
+        'available': False,
+        'gpsd_active': False,
+        'device': GNSS_DEVICE,
+        'serial_present': os.path.exists(GNSS_DEVICE),
+        'mode': None,
+        'fix': 'unknown',
+        'satellites_used': 0,
+        'satellites_visible': 0,
+        'lat': None,
+        'lon': None,
+        'alt': None,
+        'time': None,
+        'message': ''
+    }
+
+    rc, out, _ = run(['systemctl', 'is-active', 'gpsd'])
+    gpsd_active = out.strip() == 'active'
+    info['gpsd_active'] = gpsd_active
+    if not gpsd_active:
+        info['message'] = 'gpsd 未运行（检查 /etc/default/gpsd 的 DEVICES）'
+        return jsonify(info)
+
+    if not shutil.which('gpspipe'):
+        info['message'] = '未安装 gpspipe（apt-get install gpsd-clients）'
+        return jsonify(info)
+
+    try:
+        probe = subprocess.run(
+            ['timeout', '5', 'gpspipe', '-w', '-n', '20'],
+            capture_output=True, text=True, timeout=8
+        )
+    except Exception as e:
+        info['message'] = f'gpspipe 执行失败: {e}'
+        return jsonify(info)
+
+    for line in probe.stdout.splitlines():
+        line = line.strip()
+        if not line.startswith('{'):
+            continue
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            continue
+        cls = obj.get('class', '')
+        if cls == 'TPV':
+            if 'mode' in obj:
+                info['mode'] = obj['mode']
+            for k in ('lat', 'lon', 'alt', 'time'):
+                if k in obj:
+                    info[k] = obj[k]
+        elif cls == 'SKY':
+            sats = obj.get('satellites') or []
+            info['satellites_visible'] = len(sats)
+            info['satellites_used'] = sum(1 for s in sats if s.get('used'))
+
+    info['available'] = True
+    mode = info['mode']
+    if mode == 3:
+        info['fix'] = '3d'
+    elif mode == 2:
+        info['fix'] = '2d'
+    else:
+        info['fix'] = 'no_fix'
+
+    used = info['satellites_used']
+    if used >= 4:
+        info['message'] = f'已定位：使用卫星 {used} 颗'
+    elif used >= 1:
+        info['message'] = f'卫星数偏少：{used} 颗（检查天线位置与天空遮挡）'
+    else:
+        info['message'] = f'gpsd 未定位（mode {mode if mode is not None else "?"}，检查天线/馈线/避雷器/模块供电）'
+    return jsonify(info)
 
 # ==============================================
 # 集群状态接口
