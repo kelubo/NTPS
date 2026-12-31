@@ -70,11 +70,27 @@
 
 ---
 
-## 三、验证
+## 三、后续增强（2026-12-31 第二轮）
+
+| 项 | 落地方式 |
+|----|----------|
+| **PPS 故障排查文档** | 新增 `docs/pps_troubleshooting.md`（信号链、决策树、四层排查、故障速查表、恢复清单）；部署指南交叉引用 |
+| **chrony 配置预检** | 新增 `scripts/validate_config.sh`（`chronyd -t` + 权限/引用路径/语义检查，支持 `--strict`），接入 `ntp_init.sh` |
+| **Web PPS 卡片** | `api.py` 新增 `/api/pps/status`，`index.html` 新增 PPS 状态卡片；同步修复写操作按钮未带 Bearer Token 导致 401 的问题 |
+| **NTS 自签证书脚本** | 新增 `scripts/generate_nts_certs.sh`（内部 CA + 服务器证书含 SAN，权限按 chrony 用户设置），认证指南与部署指南补充用法 |
+| **PPS 判据 bug 修复** | `ppstest` 实际输出 `assert ... sequence:`，不含 `pulse`；修正 `ntp_monitor.sh`、`chrony_exporter.sh` 及文档，统一 `ntp_pps_available` 取值说明（0/1/2） |
+| **其他修复** | `ntp_init.sh` 误将 `/etc/nginx/.htpasswd` 当目录创建；`nginx.conf` 头部注释同步修正 |
+
+---
+
+## 四、验证
 
 - `python -m py_compile software/web/api.py` ✅
-- `bash -n` 全部修改脚本 ✅
+- `bash -n` 全部脚本 ✅
+- `node --check` 前端 JS ✅
 - `yaml.safe_load` 全部 YAML 配置 ✅
+- `generate_nts_certs.sh` 实测：证书链 `openssl verify` OK、SAN 含 DNS + IP ✅
+- `validate_config.sh` 正反例测试通过 ✅
 - 新 `nginx.conf` 为模板文件，需在目标机 `nginx -t` 验证
 
 ---
