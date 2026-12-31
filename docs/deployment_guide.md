@@ -77,6 +77,11 @@
    ```bash
    /opt/ntp-server/scripts/ntp_init.sh
    ```
+   > 初始化脚本会自动执行 `validate_config.sh` 预检 chrony 配置（语法 + 权限 + 引用文件），
+   > 手动改配置后也建议先跑一遍再 `systemctl restart chronyd`：
+   > ```bash
+   > /opt/ntp-server/scripts/validate_config.sh /etc/chrony/chrony.conf --strict
+   > ```
 
 ### 2.3 配置验证
 

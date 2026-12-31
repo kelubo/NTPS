@@ -59,9 +59,17 @@ configure_chrony() {
     
     # 复制新配置
     cp /opt/ntp-server/config/chrony.conf /etc/chrony/chrony.conf
-    
-    # 创建日志目录
-    mkdir -p /var/log/chrony
+
+    # 创建运行时目录
+    mkdir -p /var/log/chrony /var/lib/chrony
+
+    # 部署前配置预检（语法错误时中止，避免 chronyd 启动失败）
+    if [ -f /opt/ntp-server/scripts/validate_config.sh ]; then
+        install -m 755 /opt/ntp-server/scripts/validate_config.sh /usr/local/bin/validate_config.sh
+        /usr/local/bin/validate_config.sh /etc/chrony/chrony.conf
+    else
+        log_warn "未找到 validate_config.sh，跳过配置预检"
+    fi
     
     # 重启服务
     systemctl restart chronyd
@@ -123,7 +131,6 @@ configure_web() {
         # 创建 Basic Auth 密码文件（若不存在）
         # 注意：-c 会覆盖已有文件，仅在文件不存在时创建
         if [ ! -f /etc/nginx/.htpasswd ]; then
-            mkdir -p /etc/nginx/.htpasswd
             log_warn "Basic Auth 密码文件不存在，请执行以下命令创建管理账户:"
             log_warn "  htpasswd -c /etc/nginx/.htpasswd ntpadmin"
             log_warn "  chmod 640 /etc/nginx/.htpasswd && chown root:www-data /etc/nginx/.htpasswd"
