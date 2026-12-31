@@ -77,8 +77,12 @@
    ```bash
    /opt/ntp-server/scripts/ntp_init.sh
    ```
-   > 初始化脚本会自动执行 `validate_config.sh` 预检 chrony 配置（语法 + 权限 + 引用文件），
-   > 手动改配置后也建议先跑一遍再 `systemctl restart chronyd`：
+   初始化脚本会依次完成：安装依赖包 → 配置 chrony（含 `validate_config.sh` 预检）→ 网络与防火墙
+   → nginx 与 Web 界面 → **API 服务（ntp-api，自动生成 `/etc/ntp-api.env` Token）** → 监控
+   （Prometheus/Alertmanager/node_exporter drop-in/告警规则）→ 日志轮转 → **root crontab**
+   （旧 crontab 自动备份到 `/var/backups/root-crontab-*.bak`）。
+
+   > 手动改配置后建议先跑一遍预检再 `systemctl restart chronyd`：
    > ```bash
    > /opt/ntp-server/scripts/validate_config.sh /etc/chrony/chrony.conf --strict
    > ```
@@ -104,10 +108,10 @@
 
 4. **配置 API Token（写操作保护）**
    - Web 界面的「立即同步」「重启服务」按钮调用写操作 API，需要 Bearer Token
-   - 在 API 服务环境变量中设置：`export NTP_API_TOKEN=<随机强密码>`
+   - 初始化脚本会自动生成随机 Token 并写入 `/etc/ntp-api.env`（权限 600），
+     由 `config/api.service`（systemd `EnvironmentFile`）注入，不出现于进程命令行
+   - 查看 Token：`cat /etc/ntp-api.env`，在 Web 界面「系统操作」区的 Token 输入框填写
    - 未设置 Token 时写操作接口返回 503（只读接口不受影响）
-   - 推荐用 systemd 部署（见 `config/api.service`）：Token 写入 `/etc/ntp-api.env`（权限 600），
-     由 `EnvironmentFile` 注入，避免明文出现在进程命令行
 
 5. **配置内网客户端同步**
    - 使用 `config/client_chrony.conf.example` 模板：客户端指向 NTPS VIP（192.168.1.200），
@@ -229,8 +233,12 @@ systemctl enable nginx
 
 # 启用监控服务
 systemctl enable prometheus
-systemctl enable alertmanager
+systemctl enable prometheus-alertmanager
 systemctl enable prometheus-node-exporter
+
+# 启用 API 服务与定时任务
+systemctl enable ntp-api
+systemctl enable cron
 
 # 启用日志服务
 systemctl enable rsyslog
@@ -239,7 +247,8 @@ systemctl enable rsyslog
 ### 5.2 Crontab配置
 
 ```bash
-# 复制crontab配置
+# 初始化脚本已自动安装；如需手动重装：
+crontab -l > /var/backups/root-crontab-$(date +%F).bak   # 先备份
 crontab /opt/ntp-server/config/crontab.conf
 ```
 

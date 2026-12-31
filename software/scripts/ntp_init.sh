@@ -1,7 +1,13 @@
 #!/bin/bash
 # NTP时钟服务器 初始化脚本
-# 版本: v1.0
-# 日期: 2026-04-29
+# 版本: v1.1
+# 日期: 2026-12-31
+# v1.1 变更:
+#   - 依赖包名按 Debian 12 校验（prometheus-alertmanager，移除已废弃的 ntpdate）
+#   - 补全部署闭环：安装 crontab、API 服务（gunicorn + /etc/ntp-api.env 自动生成 Token）、
+#     node_exporter textfile drop-in、告警规则文件
+#   - 修正 Alertmanager 配置路径与服务名（/etc/prometheus/alertmanager.yml、
+#     prometheus-alertmanager）
 
 set -e
 
@@ -29,22 +35,30 @@ log_error() {
 # ==============================================
 install_packages() {
     log_info "开始安装依赖包..."
-    
+
     apt-get update
+    # 包名按 Debian 12 (bookworm) 仓库校验：
+    #   alertmanager 的包名是 prometheus-alertmanager
+    #   ntpdate 已废弃（bookworm 移除），chrony 用 chronyc makestep / chronyd -Q 代替
     apt-get install -y \
         chrony \
         nginx \
         prometheus \
         prometheus-node-exporter \
-        alertmanager \
+        prometheus-alertmanager \
+        cron \
         rsyslog \
-        ntpdate \
+        pps-tools \
+        openssl \
+        apache2-utils \
+        python3-flask \
+        gunicorn \
         ethtool \
         net-tools \
         vim \
         htop \
         iptables-persistent
-    
+
     log_info "依赖包安装完成"
 }
 
@@ -147,6 +161,59 @@ configure_web() {
 }
 
 # ==============================================
+# 配置 Web API 服务（gunicorn）
+# ==============================================
+configure_api() {
+    log_info "配置 Web API 服务（ntp-api）..."
+
+    if [ ! -f /etc/ntp-api.env ]; then
+        # 随机生成 64 位十六进制 Token，仅 root 可读
+        API_TOKEN_GEN=$(openssl rand -hex 32)
+        printf 'NTP_API_TOKEN=%s\n' "$API_TOKEN_GEN" > /etc/ntp-api.env
+        chmod 600 /etc/ntp-api.env
+        log_info "已生成 /etc/ntp-api.env（NTP_API_TOKEN 已随机生成，权限 600）"
+        log_info "查看 Token: cat /etc/ntp-api.env（Web 界面写操作需填入）"
+    else
+        log_info "/etc/ntp-api.env 已存在，保留现有 Token"
+    fi
+
+    if [ -f /opt/ntp-server/config/api.service ]; then
+        cp /opt/ntp-server/config/api.service /etc/systemd/system/ntp-api.service
+        systemctl daemon-reload
+        systemctl enable ntp-api
+        systemctl restart ntp-api
+        log_info "API 服务已启动（127.0.0.1:5000，由 nginx /api/ 反代）"
+    else
+        log_warn "未找到 config/api.service，跳过 API 服务安装"
+    fi
+}
+
+# ==============================================
+# 配置定时任务
+# ==============================================
+configure_cron() {
+    log_info "配置定时任务..."
+
+    if [ ! -f /opt/ntp-server/config/crontab.conf ]; then
+        log_warn "未找到 config/crontab.conf，跳过定时任务安装"
+        return 0
+    fi
+
+    # 备份现有 root crontab（不覆盖历史备份）
+    BACKUP_FILE="/var/backups/root-crontab-$(date '+%Y%m%d-%H%M%S').bak"
+    mkdir -p /var/backups
+    if crontab -l >/dev/null 2>&1; then
+        crontab -l > "$BACKUP_FILE"
+        log_info "原 crontab 已备份: $BACKUP_FILE"
+    fi
+
+    crontab /opt/ntp-server/config/crontab.conf
+    systemctl enable cron
+    systemctl restart cron
+    log_info "crontab 已安装（监控/采集/备份/日志轮转）"
+}
+
+# ==============================================
 # 配置监控服务
 # ==============================================
 configure_monitoring() {
@@ -155,8 +222,8 @@ configure_monitoring() {
     # 配置Prometheus
     cp /opt/ntp-server/config/prometheus.yml /etc/prometheus/prometheus.yml
     
-    # 配置Alertmanager
-    cp /opt/ntp-server/config/alertmanager.yml /etc/alertmanager/alertmanager.yml
+    # 配置Alertmanager（Debian 路径为 /etc/prometheus/alertmanager.yml）
+    cp /opt/ntp-server/config/alertmanager.yml /etc/prometheus/alertmanager.yml
     
     # 配置 node_exporter textfile collector 目录（chrony 指标）
     mkdir -p /var/lib/node_exporter/textfile
@@ -182,8 +249,8 @@ configure_monitoring() {
     # 重启服务
     systemctl restart prometheus
     systemctl enable prometheus
-    systemctl restart alertmanager
-    systemctl enable alertmanager
+    systemctl restart prometheus-alertmanager
+    systemctl enable prometheus-alertmanager
     systemctl restart prometheus-node-exporter
     systemctl enable prometheus-node-exporter
     
@@ -211,7 +278,7 @@ configure_logs() {
 main() {
     log_info "========================================"
     log_info "NTP时钟服务器初始化脚本"
-    log_info "版本: v1.0"
+    log_info "版本: v1.1"
     log_info "========================================"
     
     # 检查是否为root用户
@@ -226,8 +293,10 @@ main() {
     configure_network
     configure_firewall
     configure_web
+    configure_api
     configure_monitoring
     configure_logs
+    configure_cron
     
     log_info "========================================"
     log_info "初始化完成！"
