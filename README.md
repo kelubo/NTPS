@@ -1,78 +1,86 @@
-# 1U机架式NTP时钟服务器
+# NTPS — 1U机架式NTP时钟服务器
 
 ## 项目概述
 
-本项目实现一个1U机架式NTP（Network Time Protocol）时钟服务器，提供高精度网络时间同步服务。设备采用工业级硬件设计，支持GPS/PTP/本地时钟等多种时间源，适用于数据中心、企业网络等需要精确时间同步的场景。
+1U 机架式 NTP（Network Time Protocol）时钟服务器，提供高精度网络时间同步服务。
+支持 GPS/PPS、PTP、外部 NTP 多种时间源，双节点 keepalived 高可用集群，
+并具备 Prometheus 指标、告警、Web 管理界面与部署自检能力。
+适用于数据中心、企业网络等需要精确时间同步的场景。
 
 ## 主要特性
 
-- **1U机架式设计**：标准19英寸机架安装
-- **多时间源支持**：GPS、PTP、NTP、本地RTC
-- **高精度时间同步**：亚毫秒级时间精度
-- **冗余网络**：双千兆以太网端口
-- **远程管理**：Web管理界面 + CLI控制台
-- **告警监控**：SNMP/Trap告警通知
-- **集群支持**：双节点高可用集群（主从模式/双活模式）
-- **故障转移**：自动VIP漂移，秒级故障切换
+- **多时间源**：GPS PPS（`/dev/pps0`）、PTP（SHM/PHC）、外部 NTP、本地时钟兜底
+- **高可用集群**：双节点 keepalived + VIP 自动漂移（`allow` 白名单 + 集群专线隔离）
+- **监控告警**：chrony exporter（textfile collector）→ Prometheus → Alertmanager，
+  覆盖偏移/抖动/层级/同步状态/PPS 故障
+- **Web 管理**：Nginx Basic Auth + REST API（写操作 Bearer Token），实时展示同步状态、
+  PPS 基准、集群节点与系统资源
+- **安全与认证**：NTS（自签证书生成脚本）/ 对称密钥双方案、防火墙最小放行、
+  API 仅监听 127.0.0.1
+- **可运维**：配置预检、部署自检、定时备份（可选异地同步）、日志轮转、
+  Grafana 仪表盘模板、PPS 故障排查指南
 
 ## 项目结构
 
 ```
-NTP/
+NTPS/
 ├── docs/           # 技术文档
 │   ├── hardware_design.md          # 硬件设计方案
 │   ├── software_architecture.md    # 软件架构设计
 │   ├── cluster_architecture.md     # 集群架构设计
 │   ├── deployment_guide.md         # 部署指南
-│   └── operations_manual.md        # 运维手册
-├── software/       # 软件配置和源码
-│   ├── config/     # 配置文件
-│   ├── scripts/    # 运维脚本
-│   └── web/        # Web管理界面
-├── hardware/       # 硬件设计文件
-├── firmware/       # 固件和启动配置
-└── tools/          # 运维工具脚本
+│   ├── operations_manual.md        # 运维手册
+│   ├── chrony_auth_guide.md        # NTP 认证配置指南（对称密钥 / NTS）
+│   ├── pps_troubleshooting.md      # PPS 故障排查指南
+│   └── optimization_log.md         # 审查与优化记录
+├── software/
+│   ├── config/     # 配置文件（chrony/keepalived/nginx/prometheus/...）
+│   ├── scripts/    # 运维脚本（初始化/监控/备份/校验/自检/证书）
+│   └── web/        # Web 管理界面与 API
+├── hardware/       # 硬件设计文件（预留）
+└── firmware/       # 固件和启动配置（预留）
 ```
 
 ## 快速开始
 
-### 硬件要求
-
-- 1U机架式机箱
-- x86架构主板（Intel Atom/Celeron）
-- GPS/PTP时间卡（可选）
-- 4×千兆以太网（支持集群同步）
-- 双冗余电源
-
 ### 软件环境
 
-- Debian 12 Linux
-- chrony 4.3+
-- Keepalived（集群高可用）
-- Nginx（Web管理）
-- Prometheus + Alertmanager（监控告警）
+- Debian 12 (Bookworm)
+- chrony 4.3+、Nginx、Keepalived
+- Prometheus + Alertmanager（Debian 包名 `prometheus-alertmanager`）+ node_exporter
+- Python 3 + Flask + gunicorn（Web API）
+
+### 部署
+
+```bash
+# 1. 复制文件到服务器
+mkdir -p /opt/ntp-server/{config,scripts,web}
+cp software/config/* /opt/ntp-server/config/
+cp -r software/config/node_exporter.service.d /opt/ntp-server/config/
+cp software/scripts/* /opt/ntp-server/scripts/
+cp software/web/* /opt/ntp-server/web/
+chmod +x /opt/ntp-server/scripts/*.sh
+
+# 2. 一键初始化（依赖/chrony/网络/nginx/API/监控/日志/crontab 全自动）
+/opt/ntp-server/scripts/ntp_init.sh
+
+# 3. 部署后自检
+/opt/ntp-server/scripts/selfcheck.sh
+```
+
+初始化脚本会自动生成 `/etc/ntp-api.env`（随机 API Token，权限 600）与补全
+`/etc/nginx/.htpasswd` 提示（需手动 `htpasswd -c` 创建管理账户）。
+详细步骤见 `docs/deployment_guide.md`。
 
 ### 集群部署
 
 ```bash
-# 在主节点执行
+# 主节点
 /opt/ntp-server/scripts/cluster_deploy.sh master
-
-# 在从节点执行
+# 从节点
 /opt/ntp-server/scripts/cluster_deploy.sh backup
-```
-
-### 集群验证
-
-```bash
 # 查看集群状态
 /opt/ntp-server/scripts/cluster_monitor.sh status
-
-# 检查VIP状态
-ip addr show eth0 | grep inet
-
-# 检查NTP同步
-chronyc tracking
 ```
 
 ## 集群架构
@@ -93,12 +101,11 @@ chronyc tracking
               ▼                      ▼                      ▼
        ┌─────────────┐      ┌─────────────┐      ┌─────────────┐
        │  NTP节点A   │──────│  Keepalived │──────│  NTP节点B   │
-       │ (主节点)    │      │   故障检测   │      │  (从节点)   │
+       │ (主节点)    │      │   故障检测   │      │  (从节点)    │
        │Stratum 1    │      └─────────────┘      │Stratum 2    │
        └─────────────┘                           └─────────────┘
               │                                          │
               └───────────────────┬──────────────────────┘
-                                  │
                                   ▼
                           ┌─────────────┐
                           │  集群同步链路 │
@@ -108,14 +115,26 @@ chronyc tracking
 
 ## 故障转移流程
 
-1. **故障检测**：Keepalived定期检查NTP服务状态
-2. **VIP漂移**：主节点故障时，VIP自动漂移到从节点
-3. **服务接管**：从节点成为新的主节点，继续提供NTP服务
-4. **告警通知**：通过邮件/SNMP发送故障告警
-5. **自动恢复**：原主节点恢复后，可配置自动回切或手动切换
+1. **故障检测**：Keepalived 用 `check_ntp.sh` 定期检查 NTP 服务状态
+2. **VIP 漂移**：主节点故障时 VIP 自动漂移到从节点
+3. **服务接管**：从节点成为新的主节点继续提供 NTP 服务
+4. **告警通知**：`notify_cluster.sh` 发送状态切换通知
+5. **自动恢复**：原主节点恢复后按优先级回切或保持主从
+
+## 文档索引
+
+| 想做什么 | 看哪里 |
+|----------|--------|
+| 安装部署 / 自检 | `docs/deployment_guide.md`、`scripts/selfcheck.sh` |
+| 修改 chrony 配置前预检 | `scripts/validate_config.sh <conf> --strict` |
+| 配置 NTP 认证 / NTS 证书 | `docs/chrony_auth_guide.md`、`scripts/generate_nts_certs.sh` |
+| PPS 没信号 / 告警排查 | `docs/pps_troubleshooting.md` |
+| 集群架构与切换 | `docs/cluster_architecture.md` |
+| 日常运维 / 故障处理 | `docs/operations_manual.md` |
+| 历史优化记录 | `docs/optimization_log.md` |
 
 ---
 
-**版本**: v1.1  
-**状态**: 开发中  
+**版本**: v1.2
+**状态**: 可用（单机 + 双节点集群）
 **集群支持**: 双节点高可用

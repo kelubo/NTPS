@@ -1,126 +1,77 @@
-# NTP时钟服务器 - 项目结构总览
+# NTPS 时钟服务器 - 项目结构总览
 
 ## 项目目录结构
 
 ```
-NTP/
-├── README.md                    # 项目说明文档
-├── PROJECT_STRUCTURE.md         # 项目结构总览
+NTPS/
+├── README.md                    # 项目说明与快速开始
+├── PROJECT_STRUCTURE.md         # 项目结构总览（本文件）
 ├── docs/                        # 技术文档
 │   ├── hardware_design.md       # 硬件设计方案
 │   ├── software_architecture.md # 软件架构设计
 │   ├── cluster_architecture.md  # 集群架构设计
 │   ├── deployment_guide.md      # 部署指南
-│   └── operations_manual.md     # 运维手册
-├── software/                    # 软件配置和源码
+│   ├── operations_manual.md     # 运维手册
+│   ├── chrony_auth_guide.md     # NTP 认证配置指南（对称密钥 / NTS）
+│   ├── pps_troubleshooting.md   # PPS 故障排查指南
+│   └── optimization_log.md      # 审查与优化记录
+├── software/
 │   ├── config/                  # 配置文件
-│   │   ├── chrony.conf          # NTP服务配置
-│   │   ├── chrony_cluster_master.conf  # 集群主节点配置
-│   │   ├── chrony_cluster_backup.conf  # 集群从节点配置
-│   │   ├── interfaces           # 网络接口配置
-│   │   ├── bonding.conf         # 网卡绑定配置
-│   │   ├── ipv6.conf            # IPv6配置
-│   │   ├── iptables.rules       # 防火墙规则
-│   │   ├── keepalived_master.conf      # Keepalived主节点配置
-│   │   ├── keepalived_backup.conf      # Keepalived从节点配置
-│   │   ├── snmpd.conf           # SNMP配置
-│   │   ├── prometheus.yml       # Prometheus配置
-│   │   ├── alertmanager.yml     # Alertmanager配置
-│   │   ├── alert_rules.yml      # 告警规则
-│   │   ├── logrotate.conf       # 日志轮转配置
-│   │   └── crontab.conf         # 定时任务配置
+│   │   ├── chrony.conf                     # chrony 单机配置
+│   │   ├── chrony_cluster_master.conf      # 集群主节点 chrony 配置
+│   │   ├── chrony_cluster_backup.conf      # 集群从节点 chrony 配置
+│   │   ├── chrony.keys.example             # NTP 对称密钥文件示例
+│   │   ├── client_chrony.conf.example      # 内网客户端同步配置模板
+│   │   ├── keepalived_master.conf          # Keepalived 主节点配置
+│   │   ├── keepalived_backup.conf          # Keepalived 从节点配置
+│   │   ├── interfaces                      # 网络接口配置（默认方案）
+│   │   ├── bonding.conf                    # 网卡绑定配置（可选，与 interfaces 互斥）
+│   │   ├── ipv6.conf                       # IPv6 配置（sysctl/chrony/ip6tables 片段）
+│   │   ├── iptables.rules                  # 防火墙规则
+│   │   ├── nginx.conf                      # Nginx 站点配置（Basic Auth + API 反代）
+│   │   ├── api.service                     # ntp-api systemd unit（gunicorn）
+│   │   ├── node_exporter.service.d/
+│   │   │   └── textfile.conf               # node_exporter textfile collector drop-in
+│   │   ├── prometheus.yml                  # Prometheus 配置
+│   │   ├── alert_rules.yml                 # 告警规则
+│   │   ├── alertmanager.yml                # Alertmanager 配置
+│   │   ├── grafana_ntp_dashboard.json      # Grafana 仪表盘模板
+│   │   ├── snmpd.conf                      # SNMP 配置
+│   │   ├── logrotate.conf                  # 日志轮转配置
+│   │   └── crontab.conf                    # 定时任务配置
 │   ├── scripts/                 # 运维脚本
-│   │   ├── ntp_init.sh          # 初始化脚本
-│   │   ├── ntp_monitor.sh       # 监控脚本
-│   │   ├── ntp_backup.sh        # 备份脚本
-│   │   ├── cluster_deploy.sh    # 集群部署脚本
-│   │   ├── cluster_monitor.sh   # 集群监控脚本
-│   │   ├── check_ntp.sh         # NTP健康检查脚本
-│   │   ├── notify_cluster.sh    # 集群状态通知脚本
-│   │   ├── time_tracking.py     # 时间溯源工具
-│   │   └── config_manager.py    # 配置管理工具
-│   └── web/                     # Web管理界面
-│       ├── index.html           # 管理界面主页
-│       └── api.py               # RESTful API接口
+│   │   ├── ntp_init.sh                     # 一键初始化部署
+│   │   ├── selfcheck.sh                    # 部署后自检（PASS/WARN/FAIL）
+│   │   ├── validate_config.sh              # chrony 配置预检
+│   │   ├── chrony_exporter.sh              # chrony 指标采集（textfile collector）
+│   │   ├── ntp_monitor.sh                  # NTP 状态监控（含 PPS 检查）
+│   │   ├── check_ntp.sh                    # NTP 健康检查（keepalived 用）
+│   │   ├── ntp_backup.sh                   # 配置备份（可选 rsync 异地）
+│   │   ├── cluster_deploy.sh               # 集群部署
+│   │   ├── cluster_monitor.sh              # 集群监控
+│   │   ├── notify_cluster.sh               # 集群状态切换通知
+│   │   ├── generate_nts_certs.sh           # NTS 自签证书生成（CA + 服务器证书）
+│   │   ├── time_tracking.py                # 时间溯源工具
+│   │   └── config_manager.py               # 配置管理工具
+│   └── web/                     # Web 管理界面
+│       ├── index.html                      # 管理界面（真实 API 数据）
+│       └── api.py                          # RESTful API（Flask）
 ├── hardware/                    # 硬件设计文件（预留）
 └── firmware/                    # 固件文件（预留）
 ```
 
-## 文件说明
+## 关键流程一览
 
-### 文档文件
-
-| 文件 | 说明 |
-|------|------|
-| `README.md` | 项目概述和快速开始指南 |
-| `PROJECT_STRUCTURE.md` | 项目结构总览 |
-| `docs/hardware_design.md` | 1U机架式硬件设计方案 |
-| `docs/software_architecture.md` | 软件架构设计文档 |
-| `docs/deployment_guide.md` | 部署安装指南 |
-| `docs/operations_manual.md` | 运维手册 |
-
-### 配置文件
-
-| 文件 | 说明 |
-|------|------|
-| `software/config/chrony.conf` | NTP服务核心配置 |
-| `software/config/interfaces` | 网络接口配置 |
-| `software/config/iptables.rules` | 防火墙规则 |
-| `software/config/prometheus.yml` | Prometheus监控配置 |
-| `software/config/alertmanager.yml` | 告警管理配置 |
-| `software/config/alert_rules.yml` | 告警规则定义 |
-| `software/config/logrotate.conf` | 日志轮转配置 |
-| `software/config/crontab.conf` | 定时任务配置 |
-
-### 脚本文件
-
-| 文件 | 说明 |
-|------|------|
-| `software/scripts/ntp_init.sh` | 系统初始化脚本 |
-| `software/scripts/ntp_monitor.sh` | NTP状态监控脚本 |
-| `software/scripts/ntp_backup.sh` | 配置备份脚本 |
-
-### Web文件
-
-| 文件 | 说明 |
-|------|------|
-| `software/web/index.html` | NTP服务器管理界面 |
-
-## 部署步骤
-
-1. **硬件安装**
-   - 将1U机箱安装到标准19英寸机架
-   - 连接双冗余电源和网络线缆
-
-2. **系统安装**
-   - 安装Debian 12 Linux
-   - 配置基础网络
-
-3. **软件部署**
-   ```bash
-   # 创建目录结构
-   mkdir -p /opt/ntp-server/{config,scripts,web}
-   
-   # 复制配置文件
-   cp software/config/* /opt/ntp-server/config/
-   cp software/scripts/* /opt/ntp-server/scripts/
-   cp software/web/* /opt/ntp-server/web/
-   
-   # 设置权限
-   chmod +x /opt/ntp-server/scripts/*.sh
-   
-   # 执行初始化
-   /opt/ntp-server/scripts/ntp_init.sh
-   ```
-
-4. **验证服务**
-   ```bash
-   # 检查NTP状态
-   chronyc tracking
-   
-   # 访问Web界面
-   # http://<服务器IP>
-   ```
+| 流程 | 入口 | 说明 |
+|------|------|------|
+| 首次部署 | `scripts/ntp_init.sh` | 安装依赖/配置 chrony/网络/防火墙/nginx/API/监控/crontab |
+| 部署验收 | `scripts/selfcheck.sh` | 7 类检查，FAIL 返回 1 |
+| 改配置后验证 | `scripts/validate_config.sh <conf> --strict` | `chronyd -t` + 静态检查 |
+| 指标采集 | `crontab` → `chrony_exporter.sh` → `/var/lib/node_exporter/textfile/chrony.prom` | 需 drop-in 开启 textfile 目录 |
+| 告警 | `alert_rules.yml` → Prometheus → Alertmanager → `/api/alerts` | 规则安装到 `/etc/prometheus/rules/` |
+| Web 管理 | `nginx (Basic Auth)` → `/api/` → `ntp-api` (127.0.0.1:5000) | 写操作需 Bearer Token |
+| 集群高可用 | `cluster_deploy.sh` + keepalived | VIP 192.168.1.200，主从切换 |
+| NTS 证书 | `scripts/generate_nts_certs.sh <域名/IP>` | 内部 CA + 服务器证书（含 SAN） |
 
 ## 硬件规格
 
@@ -138,13 +89,14 @@ NTP/
 
 | 组件 | 版本 | 用途 |
 |------|------|------|
-| Debian | 12 | 操作系统 |
-| chrony | 4.3+ | NTP时间同步 |
-| nginx | 1.24+ | Web服务器 |
-| Prometheus | 2.47+ | 性能监控 |
-| Alertmanager | 0.26+ | 告警管理 |
+| Debian | 12 (Bookworm) | 操作系统 |
+| chrony | 4.3+ | NTP 时间同步 |
+| nginx | 1.22+ | Web 服务器 |
+| Prometheus | 2.42+ | 指标监控 |
+| Alertmanager | 0.25+ | 告警管理（Debian 包名 `prometheus-alertmanager`） |
+| node_exporter | 1.5+ | 主机与 textfile 指标 |
+| Python3 + Flask + gunicorn | — | Web API |
 
 ---
 
-**项目状态**: 完成  
-**最后更新**: 2026-04-29
+**最后更新**: 2026-12-31
