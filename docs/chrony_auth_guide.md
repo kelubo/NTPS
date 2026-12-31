@@ -99,6 +99,23 @@ NTS 基于 TLS 证书体系，适合服务器暴露到不可信网络的场景�
 - 需要 TLS 证书 + 私钥（PEM 格式），可用内部 CA 或 Let's Encrypt 签发
 - 防火墙需放行 **TCP 4460**（NTS-KE 密钥协商）+ UDP 123（NTP 数据）
 
+### 3.1.1 一键生成自签证书（内网推荐）
+
+使用 `software/scripts/generate_nts_certs.sh` 自动生成内部 CA + 服务器证书（ECDSA P-256，含 SAN）：
+
+```bash
+# 在 NTPS 服务器上执行，域名与 IP 均写入 SAN（多个用逗号分隔）
+/opt/ntp-server/scripts/generate_nts_certs.sh ntp.internal.example.com,192.168.1.200
+```
+
+脚本行为与产物：
+- CA 私钥 `ca.key` 仅存 `/root/ntps-ca/`（权限 600，root 可读，**不进 /etc/chrony、不分发客户端**）
+- 服务器证书/私钥安装到 `/etc/chrony/nts.crt`、`nts.key`（0440 `root:chrony`），CA 证书复制到 `/etc/chrony/ca.crt`
+- 客户端只需分发 `ca.crt`，服务端追加 `ntsserverkey`/`ntsservercert`/`ntsdumpdir`（脚本末尾会打印现成配置片段）
+- 选项：`--out DIR`、`--ca-dir DIR`、`--days N`（默认 365）、`--force`、`--no-install`（仅生成不设属主，便于预生成后分发）
+
+> 对外提供 NTS 服务时建议改用 Let's Encrypt 或企业 CA 签发证书，自签 CA 仅适合内网。
+
 ### 3.2 服务端配置
 
 ```plaintext

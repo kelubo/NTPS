@@ -162,6 +162,10 @@
    - 限制SSH访问IP范围
    - 禁用密码登录，使用密钥认证
 
+3. **启用 NTS 认证（可选，暴露不可信网络时使用）**
+   - 执行 `/opt/ntp-server/scripts/generate_nts_certs.sh <域名或IP[,域名或IP...]>` 一键生成内部 CA 与服务器证书
+   - 放行 TCP 4460，并按 `docs/chrony_auth_guide.md` §3 配置服务端与客户端
+
 ### 3.3 告警配置
 
 1. **配置邮件告警**
