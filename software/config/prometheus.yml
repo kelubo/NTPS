@@ -22,13 +22,12 @@ scrape_configs:
       - targets: ['localhost:9100']
 
   # NTP 指标（通过 node_exporter 的 textfile collector 采集 chrony 数据）
-  # 需要部署 chrony_exporter 或将 chronyc 指标写入 /var/lib/node_exporter/textfile/
+  # chrony_exporter.sh 每分钟将 chronyc tracking 指标写入
+  # /var/lib/node_exporter/textfile/chrony.prom，由 node_exporter 统一暴露
   - job_name: 'ntp'
     static_configs:
       - targets: ['localhost:9100']
     metrics_path: /metrics
-    # 注：node_exporter 本身不输出 ntp_* 指标，
-    # 需配合 textfile collector 或独立 chrony exporter 使用
 
   # Blackbox Exporter (网络监控)
   - job_name: 'blackbox'

@@ -142,6 +142,12 @@ configure_monitoring() {
     # 配置Alertmanager
     cp /opt/ntp-server/config/alertmanager.yml /etc/alertmanager/alertmanager.yml
     
+    # 配置 node_exporter textfile collector 目录（chrony 指标）
+    mkdir -p /var/lib/node_exporter/textfile
+    
+    # 安装 chrony 指标采集脚本
+    install -m 755 /opt/ntp-server/scripts/chrony_exporter.sh /usr/local/bin/chrony_exporter.sh
+    
     # 重启服务
     systemctl restart prometheus
     systemctl enable prometheus

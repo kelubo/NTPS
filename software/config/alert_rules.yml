@@ -1,39 +1,50 @@
 # NTP时钟服务器 告警规则配置
-# 版本: v1.0
-# 日期: 2026-04-29
+# 版本: v1.1
+# 日期: 2026-12-31
+# v1.1 变更: 指标名与单位对齐 chrony_exporter.sh 输出（秒）
 
 groups:
   - name: ntp_alerts
     rules:
-      # NTP时间同步异常
+      # NTP时间同步异常（偏移超过100ms）
       - alert: NTPOffsetHigh
-        expr: ntp_offset > 100
+        expr: ntp_offset_seconds > 0.1
         for: 5m
         labels:
           severity: critical
         annotations:
           summary: "NTP时间同步异常"
-          description: "NTP偏移量超过100ms"
+          description: "NTP偏移量超过100ms（当前 {{ $value }}s）"
 
-      # NTP层级过高
+      # NTP层级过高（16=未同步）
       - alert: NTPStratumHigh
-        expr: ntp_stratum > 5
+        expr: ntp_stratum > 8
         for: 5m
         labels:
           severity: warning
         annotations:
           summary: "NTP层级过高"
-          description: "NTP层级为 {{ $value }}"
+          description: "NTP层级为 {{ $value }}（阈值 8）"
 
-      # NTP抖动过大
+      # NTP未同步（leap status 异常）
+      - alert: NTPNotSynchronized
+        expr: ntp_leap_sync == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "NTP未同步"
+          description: "chrony  leap status 异常，时间未同步"
+
+      # NTP抖动过大（超过50ms）
       - alert: NTPJitterHigh
-        expr: ntp_jitter > 50
+        expr: ntp_jitter_seconds > 0.05
         for: 5m
         labels:
           severity: warning
         annotations:
           summary: "NTP抖动过大"
-          description: "NTP抖动为 {{ $value }}ms"
+          description: "NTP抖动为 {{ $value }}s（阈值 0.05s）"
 
   - name: system_alerts
     rules:
