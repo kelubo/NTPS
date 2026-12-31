@@ -1,0 +1,25 @@
+# NTP时钟服务器 - chrony 对称密钥文件示例
+# 版本: v1.0
+# 日期: 2026-12-31
+#
+# ⚠️ 安全要求：
+#   1. 本文件仅为格式示例，实际密钥必须重新生成，不要使用示例中的值
+#   2. 生成真实密钥: chronykeygen -P -f /etc/chrony.keys -a SHA256 -n 1
+#      （-n 1 表示生成 KeyID=1 的密钥，交互输入密码短语）
+#   3. 文件权限必须为 600，属主 root：
+#      chmod 600 /etc/chrony.keys && chown root:root /etc/chrony.keys
+#   4. 密钥文件末尾不要有多余空格或空行，否则 chronyd 拒绝加载
+#
+# 格式: <KeyID> <密钥字符串>
+# 示例（仅供理解格式，勿直接使用）:
+# 1 SEC1t3K4yF0rNTPAuth2026ExampleOnly
+
+# 部署说明：
+# - 服务端与所有需要同步本服务器的客户端，必须持有完全相同的密钥文件
+# - 服务端 chrony.conf 启用: keyfile /etc/chrony.keys
+# - 客户端 chrony.conf 启用:
+#     keyfile /etc/chrony.keys
+#     server <NTP服务器IP> iburst key 1
+# - 验证: chronyc authdata 显示认证信息即成功
+# - 注意：启用认证后，未带 key 的源将被拒绝；若同时存在未认证源，
+#   建议用 require 选项限定只信任认证源（见 chrony_auth_guide.md）
