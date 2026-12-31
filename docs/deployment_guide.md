@@ -101,6 +101,13 @@
    - Web 界面的「立即同步」「重启服务」按钮调用写操作 API，需要 Bearer Token
    - 在 API 服务环境变量中设置：`export NTP_API_TOKEN=<随机强密码>`
    - 未设置 Token 时写操作接口返回 503（只读接口不受影响）
+   - 推荐用 systemd 部署（见 `config/api.service`）：Token 写入 `/etc/ntp-api.env`（权限 600），
+     由 `EnvironmentFile` 注入，避免明文出现在进程命令行
+
+5. **配置内网客户端同步**
+   - 使用 `config/client_chrony.conf.example` 模板：客户端指向 NTPS VIP（192.168.1.200），
+     主从故障切换时客户端无感知；并配置节点直连 IP 作为兜底
+   - 验证：客户端执行 `chronyc sources` 确认同步到 VIP 源
 
 ---
 
