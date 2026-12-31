@@ -92,9 +92,15 @@
    ping ntp.ntsc.ac.cn
    ```
 
-3. **检查Web界面**
+3. **配置Web管理界面**
    - 访问: http://<服务器IP>
+   - 首次访问需输入 Basic Auth 账户（部署时通过 `htpasswd` 创建，见 `config/nginx.conf` 头部说明）
    - 确认时间显示正常
+
+4. **配置 API Token（写操作保护）**
+   - Web 界面的「立即同步」「重启服务」按钮调用写操作 API，需要 Bearer Token
+   - 在 API 服务环境变量中设置：`export NTP_API_TOKEN=<随机强密码>`
+   - 未设置 Token 时写操作接口返回 503（只读接口不受影响）
 
 ---
 

@@ -119,6 +119,15 @@ configure_web() {
     if [ -f /opt/ntp-server/config/nginx.conf ]; then
         cp /opt/ntp-server/config/nginx.conf /etc/nginx/sites-available/ntp-server
         ln -sf /etc/nginx/sites-available/ntp-server /etc/nginx/sites-enabled/
+        
+        # 创建 Basic Auth 密码文件（若不存在）
+        # 注意：-c 会覆盖已有文件，仅在文件不存在时创建
+        if [ ! -f /etc/nginx/.htpasswd ]; then
+            mkdir -p /etc/nginx/.htpasswd
+            log_warn "Basic Auth 密码文件不存在，请执行以下命令创建管理账户:"
+            log_warn "  htpasswd -c /etc/nginx/.htpasswd ntpadmin"
+            log_warn "  chmod 640 /etc/nginx/.htpasswd && chown root:www-data /etc/nginx/.htpasswd"
+        fi
     else
         log_warn "未找到 nginx.conf，跳过nginx配置（请手动配置站点）"
     fi
