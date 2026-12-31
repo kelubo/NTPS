@@ -108,13 +108,33 @@
 
 ### 3.1 时间源配置
 
-1. **配置GPS时间源**
-   - 确保GPS模块已正确识别
-   - 配置PPS信号: `/dev/pps0`
+1. **配置GPS时间源（PPS）**
+   - 确保GPS模块已正确识别（`dmesg | grep -i gps`、`ls /dev/ttyUSB*` 或 `ls /dev/serial0`）
+   - 安装 PPS 支持工具：
+     ```bash
+     apt-get install -y pps-tools linux-image-$(uname -r)
+     ```
+   - 使能 PPS 设备（x86 平台通常通过 GPIO/串口 PPS 引脚，需确认硬件接线）：
+     ```bash
+     # 检查 pps_led 或 pps-gpio 设备树/模块是否加载
+     ls /dev/pps*        # 应出现 /dev/pps0
+     modprobe pps-ldisc  # 如使用串口 DCD 信号作 PPS
+     ```
+   - 验证 PPS 信号：
+     ```bash
+     ppstest /dev/pps0
+     # 正常应持续输出 pulse 计数，每秒递增
+     ```
+   - 若使用 GPIO PPS，需在 `/boot/firmware/config.txt`（树莓派类）或设备树中配置 `pps-gpio`；
+     x86 平台参考主板文档将 PPS 信号接入 GPIO 并加载 `pps-gpio` 模块。
 
-2. **配置外部NTP服务器**
+2. **配置PTP时间源（可选）**
+   - 确认 PTP 硬件卡驱动已加载，SHM 段可用（`ipcs -m` 查看）
+   - chrony 配置中 `refclock SHM 0` 对应 PTP 守护进程（如 ptpd）创建的共享内存段
+
+3. **配置外部NTP服务器**
    - 编辑 `/etc/chrony/chrony.conf`
-   - 添加备用NTP服务器
+   - 添加备用NTP服务器（默认已含 ntsc/aliyun/windows）
 
 ### 3.2 网络安全配置
 
