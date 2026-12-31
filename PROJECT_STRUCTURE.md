@@ -7,7 +7,8 @@ NTPS/
 ├── README.md                    # 项目说明与快速开始
 ├── PROJECT_STRUCTURE.md         # 项目结构总览（本文件）
 ├── docs/                        # 技术文档
-│   ├── hardware_design.md       # 硬件设计方案
+│   ├── hardware_design.md       # 硬件设计方案（初期构想）
+│   ├── hardware_build_1u.md     # 1U 整机配置单（BOM/报价/接线/GNSS+PPS 装配）
 │   ├── software_architecture.md # 软件架构设计
 │   ├── cluster_architecture.md  # 集群架构设计
 │   ├── deployment_guide.md      # 部署指南
@@ -19,10 +20,14 @@ NTPS/
 ├── software/
 │   ├── config/                  # 配置文件
 │   │   ├── chrony.conf                     # chrony 单机配置
+│   │   ├── chrony_gps.conf                 # chrony 单机 + 本地 GNSS/PPS 时源配置
 │   │   ├── chrony_cluster_master.conf      # 集群主节点 chrony 配置
 │   │   ├── chrony_cluster_backup.conf      # 集群从节点 chrony 配置
 │   │   ├── chrony.keys.example             # NTP 对称密钥文件示例
 │   │   ├── client_chrony.conf.example      # 内网客户端同步配置模板
+│   │   ├── gpsd_default                    # gpsd 配置模板（DEVICES=/dev/ttyGNSS）
+│   │   ├── 99-gnss.rules                   # udev 稳定命名 FT232RL -> /dev/ttyGNSS
+│   │   ├── pps-ldisc.service               # 开机 ldattach 18（DCD -> /dev/pps0）
 │   │   ├── keepalived_master.conf          # Keepalived 主节点配置
 │   │   ├── keepalived_backup.conf          # Keepalived 从节点配置
 │   │   ├── interfaces                      # 网络接口配置（默认方案）
@@ -45,8 +50,9 @@ NTPS/
 │   │   ├── logrotate.conf                  # 日志轮转配置
 │   │   └── crontab.conf                    # 定时任务配置
 │   ├── scripts/                 # 运维脚本
-│   │   ├── ntp_init.sh                     # 一键初始化部署
+│   │   ├── ntp_init.sh                     # 一键初始化部署（--gps 启用 GNSS/PPS 时源）
 │   │   ├── selfcheck.sh                    # 部署后自检（PASS/WARN/FAIL）
+│   │   ├── gnss_check.sh                   # GNSS/PPS 授时链路专项检查
 │   │   ├── validate_config.sh              # chrony 配置预检
 │   │   ├── chrony_exporter.sh              # chrony 指标采集（textfile collector）
 │   │   ├── ntp_monitor.sh                  # NTP 状态监控（含 PPS 检查）
@@ -70,7 +76,8 @@ NTPS/
 | 流程 | 入口 | 说明 |
 |------|------|------|
 | 首次部署 | `scripts/ntp_init.sh` | 安装依赖/配置 chrony/网络/防火墙/nginx/API/监控/crontab |
-| 部署验收 | `scripts/selfcheck.sh` | 7 类检查，FAIL 返回 1 |
+| GNSS 机型部署 | `scripts/ntp_init.sh --gps` | 装 gpsd + udev 命名 + pps-ldisc + chrony_gps.conf |
+| 部署验收 | `scripts/selfcheck.sh`、`scripts/gnss_check.sh` | 整机 / GNSS-PPS 链路，FAIL 返回 1 |
 | 改配置后验证 | `scripts/validate_config.sh <conf> --strict` | `chronyd -t` + 静态检查 |
 | 指标采集 | `crontab` → `chrony_exporter.sh` → `/var/lib/node_exporter/textfile/chrony.prom` | 需 drop-in 开启 textfile 目录 |
 | 告警 | `alert_rules.yml` → Prometheus → Alertmanager → `/api/alerts` | 规则安装到 `/etc/prometheus/rules/` |
@@ -79,17 +86,17 @@ NTPS/
 | NTS 证书 | `scripts/generate_nts_certs.sh <域名/IP>` | 内部 CA + 服务器证书（含 SAN） |
 | HTTP 时间接口 | `GET /api/time` | epoch + ISO8601 UTC（nginx `/api/` 反代） |
 
-## 硬件规格
+## 硬件规格（实际落地：见 `docs/hardware_build_1u.md`）
 
 | 规格 | 参数 |
 |------|------|
-| 外形 | 1U机架式 |
-| 尺寸 | 44.45mm × 482.6mm × 500mm |
-| CPU | Intel Atom C3558 |
-| 内存 | 4GB DDR4 |
-| 存储 | 32GB mSATA SSD |
-| 网口 | 4×1000BASE-T |
-| 电源 | 双冗余300W |
+| 外形 | 1U 上架工控机（无风扇） |
+| CPU | Intel N100 / J6412（低功耗 6W TDP） |
+| 内存/存储 | 8GB SO-DIMM / 128GB M.2 SSD |
+| 网口 | 2×Intel i226-V 2.5G（支持硬件时间戳）+ 2×RS232 |
+| 时源 | u-blox NEO-M8T 授时模块（1PPS + NMEA）+ 可选 GPSDO（OCXO） |
+| 天线 | GNSS 蘑菇头有源天线 + 30m 低损馈线 + 同轴避雷器 |
+| 功耗 | 整机 8–15W |
 
 ## 软件组件
 

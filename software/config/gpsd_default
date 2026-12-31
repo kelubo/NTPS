@@ -1,0 +1,12 @@
+# /etc/default/gpsd 模板（NTPS 1U 设备：GNSS/PPS 时源）
+# 安装: cp config/gpsd_default /etc/default/gpsd
+#
+# DEVICES 指向 udev 稳定名 /dev/ttyGNSS（见 config/99-gnss.rules）
+# 若没有安装该 udev 规则，改为实际的 /dev/ttyUSB0
+
+START_DAEMON="true"
+USBAUTO="false"
+DEVICES="/dev/ttyGNSS"
+GPSD_OPTIONS="-n"
+# -n: 不等客户端连接就持续轮询，保证 SHM 0 一直有新样本
+# 不要加 -b（broken device 模式），会跳过部分初始化检查

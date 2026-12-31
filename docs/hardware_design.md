@@ -1,5 +1,9 @@
 # 1U机架式NTP时钟服务器 - 硬件设计方案
 
+> 说明：本文为项目初期的设计构想（面向 Supermicro/A2SDi 级服务器与可选 PTP 卡的高配方向）。
+> **实际落地的 1U 整机配置单、选型报价与接线见 `docs/hardware_build_1u.md`**（N100 1U 工控机 +
+> u-blox NEO-M8T 授时模块 + 可选 GPSDO + 授时天线，软件走 `ntp_init.sh --gps`）。
+
 ## 1. 设计概述
 
 ### 1.1 设计目标

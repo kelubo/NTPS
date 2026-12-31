@@ -1,0 +1,13 @@
+# udev 规则：给 GNSS 串口（FT232RL USB-TTL）一个稳定设备名 /dev/ttyGNSS
+# 安装: cp config/99-gnss.rules /etc/udev/rules.d/99-gnss.rules
+#       udevadm control --reload-rules && udevadm trigger
+#
+# FT232RL（u-blox NEO-M8T 的 NMEA + PPS 经 FT232RL 接入主机）
+SUBSYSTEM=="tty", ATTRS{idVendor}=="0403", ATTRS{idProduct}=="6001", SYMLINK+="ttyGNSS", GROUP="dialout", MODE="0660"
+
+# 备选：若用 CH340（1a86:7523）或 CP2102（10c4:ea60），取消对应行注释
+# SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="7523", SYMLINK+="ttyGNSS", GROUP="dialout", MODE="0660"
+# SUBSYSTEM=="tty", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", SYMLINK+="ttyGNSS", GROUP="dialout", MODE="0660"
+#
+# 注意：同型号多个 USB-TTL 时只按 vid/pid 会冲突，可追加 ATTRS{serial}=="<你的序列号>"
+# 序列号用: udevadm info -a -n /dev/ttyUSB0 | grep -m1 serial

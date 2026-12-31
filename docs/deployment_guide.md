@@ -87,6 +87,14 @@
    > /opt/ntp-server/scripts/validate_config.sh /etc/chrony/chrony.conf --strict
    > ```
 
+   > **本地 GNSS/PPS 机型（1U 整机，NEO-M8T + FT232RL 接线）**：硬件配置、采购清单与接线见
+   > `docs/hardware_build_1u.md`；初始化时加 `--gps` 参数，脚本会额外安装 gpsd、udev 稳定名
+   > `/dev/ttyGNSS`、`pps-ldisc.service` 并改用 `config/chrony_gps.conf`：
+   > ```bash
+   > /opt/ntp-server/scripts/ntp_init.sh --gps
+   > /opt/ntp-server/scripts/gnss_check.sh     # GNSS/PPS 专项验收
+   > ```
+
 ### 2.3 配置验证
 
 1. **检查NTP服务状态**

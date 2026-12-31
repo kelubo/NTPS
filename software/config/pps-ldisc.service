@@ -1,0 +1,17 @@
+[Unit]
+Description=Attach PPS line discipline to GNSS serial port (DCD -> /dev/pps0)
+Documentation=file:/opt/ntp-server/docs/hardware_build_1u.md
+# pps-ldisc：把串口 DCD 引脚上的 1PPS 变成内核 PPS 设备 /dev/pps0
+After=local-fs.target systemd-udev-settle.service
+Before=gpsd.service gpsd.socket chronyd.service
+Wants=systemd-udev-settle.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# 设备稳定名由 config/99-gnss.rules 提供；若用默认名改成 /dev/ttyUSB0
+ExecStartPre=/bin/sh -c 'for i in $(seq 1 30); do [ -c /dev/ttyGNSS ] && exit 0; sleep 1; done; echo "GNSS serial device /dev/ttyGNSS not found" >&2; exit 1'
+ExecStart=/usr/sbin/ldattach 18 /dev/ttyGNSS
+
+[Install]
+WantedBy=multi-user.target

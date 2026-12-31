@@ -27,7 +27,8 @@
 ```
 NTPS/
 ├── docs/           # 技术文档
-│   ├── hardware_design.md          # 硬件设计方案
+│   ├── hardware_design.md          # 硬件设计方案（初期构想）
+│   ├── hardware_build_1u.md        # 1U 整机配置单（BOM/报价/接线/GNSS+PPS 装配）
 │   ├── software_architecture.md    # 软件架构设计
 │   ├── cluster_architecture.md     # 集群架构设计
 │   ├── deployment_guide.md         # 部署指南
@@ -67,9 +68,12 @@ chmod +x /opt/ntp-server/scripts/*.sh
 
 # 2. 一键初始化（依赖/chrony/网络/nginx/API/监控/日志/crontab 全自动）
 /opt/ntp-server/scripts/ntp_init.sh
+#    本地 GNSS/PPS 机型（NEO-M8T + FT232RL 接线，见 docs/hardware_build_1u.md）：
+#    /opt/ntp-server/scripts/ntp_init.sh --gps
 
 # 3. 部署后自检
 /opt/ntp-server/scripts/selfcheck.sh
+/opt/ntp-server/scripts/gnss_check.sh      # GNSS/PPS 专项（有 GPS 硬件时）
 ```
 
 初始化脚本会自动生成 `/etc/ntp-api.env`（随机 API Token，权限 600）与补全
@@ -129,6 +133,7 @@ chmod +x /opt/ntp-server/scripts/*.sh
 
 | 想做什么 | 看哪里 |
 |----------|--------|
+| 采购 / 装一台 1U 整机（GNSS+PPS） | `docs/hardware_build_1u.md`、`scripts/gnss_check.sh` |
 | 安装部署 / 自检 | `docs/deployment_guide.md`、`scripts/selfcheck.sh` |
 | 修改 chrony 配置前预检 | `scripts/validate_config.sh <conf> --strict` |
 | 配置 NTP 认证 / NTS 证书 | `docs/chrony_auth_guide.md`、`scripts/generate_nts_certs.sh` |

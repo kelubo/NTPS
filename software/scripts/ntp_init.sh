@@ -1,7 +1,10 @@
 #!/bin/bash
 # NTP时钟服务器 初始化脚本
-# 版本: v1.1
+# 版本: v1.2
 # 日期: 2026-12-31
+# v1.2 变更:
+#   - 新增 --gps 选项：安装本机 GNSS/PPS 时源链路（gpsd + udev 稳定名 +
+#     pps-ldisc + chrony_gps.conf），对应 1U 整机配置（docs/hardware_build_1u.md）
 # v1.1 变更:
 #   - 依赖包名按 Debian 12 校验（prometheus-alertmanager，移除已废弃的 ntpdate）
 #   - 补全部署闭环：安装 crontab、API 服务（gunicorn + /etc/ntp-api.env 自动生成 Token）、
@@ -10,6 +13,9 @@
 #     prometheus-alertmanager）
 
 set -e
+
+# 是否启用本地 GNSS/PPS 时源（--gps）
+GPS_MODE=0
 
 # 颜色定义
 RED='\033[0;31m'
@@ -36,6 +42,12 @@ log_error() {
 install_packages() {
     log_info "开始安装依赖包..."
 
+    EXTRA_PKGS=""
+    if [ "$GPS_MODE" = "1" ]; then
+        # 本地 GNSS 时源所需的用户态工具
+        EXTRA_PKGS="gpsd gpsd-clients"
+    fi
+
     apt-get update
     # 包名按 Debian 12 (bookworm) 仓库校验：
     #   alertmanager 的包名是 prometheus-alertmanager
@@ -57,9 +69,51 @@ install_packages() {
         net-tools \
         vim \
         htop \
-        iptables-persistent
+        iptables-persistent $EXTRA_PKGS
 
     log_info "依赖包安装完成"
+}
+
+# ==============================================
+# 配置本机 GNSS/PPS 时源（--gps）
+# ==============================================
+configure_gnss() {
+    log_info "配置本机 GNSS/PPS 时源（gpsd + pps-ldisc）..."
+
+    # 1) udev 稳定命名：FT232RL -> /dev/ttyGNSS
+    if [ -f /opt/ntp-server/config/99-gnss.rules ]; then
+        cp /opt/ntp-server/config/99-gnss.rules /etc/udev/rules.d/99-gnss.rules
+        udevadm control --reload-rules 2>/dev/null || true
+        udevadm trigger 2>/dev/null || true
+    else
+        log_warn "未找到 config/99-gnss.rules，将使用默认串口名 /dev/ttyUSB0"
+    fi
+
+    # 2) gpsd 配置
+    if [ -f /opt/ntp-server/config/gpsd_default ]; then
+        cp /opt/ntp-server/config/gpsd_default /etc/default/gpsd
+    else
+        log_warn "未找到 config/gpsd_default，gpsd 将按默认配置运行"
+    fi
+
+    # 3) pps-ldisc：开机 ldattach 18（DCD 上的 1PPS -> /dev/pps0）
+    if [ -f /opt/ntp-server/config/pps-ldisc.service ]; then
+        cp /opt/ntp-server/config/pps-ldisc.service /etc/systemd/system/pps-ldisc.service
+        systemctl daemon-reload
+        systemctl enable pps-ldisc
+        systemctl restart pps-ldisc || \
+            log_warn "pps-ldisc 启动失败：确认 GNSS USB 串口已接入且设备名为 /dev/ttyGNSS"
+    else
+        log_warn "未找到 config/pps-ldisc.service，请手动执行: ldattach 18 /dev/ttyUSB0"
+    fi
+
+    # 4) gpsd 以服务方式运行（关闭 socket 激活，避免抢设备）
+    systemctl disable --now gpsd.socket 2>/dev/null || true
+    systemctl enable gpsd
+    systemctl restart gpsd || \
+        log_warn "gpsd 启动失败：检查 /etc/default/gpsd 的 DEVICES 与设备是否在位"
+
+    log_info "GNSS 配置完成（验收: /opt/ntp-server/scripts/gnss_check.sh）"
 }
 
 # ==============================================
@@ -71,8 +125,13 @@ configure_chrony() {
     # 备份原配置
     cp /etc/chrony/chrony.conf /etc/chrony/chrony.conf.bak
     
-    # 复制新配置
-    cp /opt/ntp-server/config/chrony.conf /etc/chrony/chrony.conf
+    # 复制新配置（--gps 时用本机 GNSS/PPS 时源配置）
+    if [ "$GPS_MODE" = "1" ] && [ -f /opt/ntp-server/config/chrony_gps.conf ]; then
+        cp /opt/ntp-server/config/chrony_gps.conf /etc/chrony/chrony.conf
+        log_info "使用本地 GNSS/PPS 时源配置: chrony_gps.conf"
+    else
+        cp /opt/ntp-server/config/chrony.conf /etc/chrony/chrony.conf
+    fi
 
     # 创建运行时目录
     mkdir -p /var/log/chrony /var/lib/chrony
@@ -276,19 +335,35 @@ configure_logs() {
 # 主函数
 # ==============================================
 main() {
+    # 参数解析
+    for arg in "$@"; do
+        case "$arg" in
+            --gps) GPS_MODE=1 ;;
+            --help|-h)
+                echo "用法: $0 [--gps]"
+                echo "  --gps  安装本机 GNSS/PPS 时源链路（gpsd + pps-ldisc + chrony_gps.conf）"
+                exit 0
+                ;;
+            *) ;;
+        esac
+    done
+
     log_info "========================================"
     log_info "NTP时钟服务器初始化脚本"
-    log_info "版本: v1.1"
+    log_info "版本: v1.2"
     log_info "========================================"
-    
+
     # 检查是否为root用户
     if [ "$(id -u)" != "0" ]; then
         log_error "请以root用户运行此脚本"
         exit 1
     fi
-    
+
     # 执行配置步骤
     install_packages
+    if [ "$GPS_MODE" = "1" ]; then
+        configure_gnss
+    fi
     configure_chrony
     configure_network
     configure_firewall
