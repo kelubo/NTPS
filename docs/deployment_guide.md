@@ -134,6 +134,8 @@
      ```
    - 若使用 GPIO PPS，需在 `/boot/firmware/config.txt`（树莓派类）或设备树中配置 `pps-gpio`；
      x86 平台参考主板文档将 PPS 信号接入 GPIO 并加载 `pps-gpio` 模块。
+   - 注意：PPS 只提供整秒边沿，需同时配置时间码源（NMEA/gpsd SHM 或 PTP）才能锁定绝对时刻。
+   - PPS 出现告警或脉冲异常时，按 `docs/pps_troubleshooting.md` 的决策树逐层排查。
 
 2. **配置PTP时间源（可选）**
    - 确认 PTP 硬件卡驱动已加载，SHM 段可用（`ipcs -m` 查看）
