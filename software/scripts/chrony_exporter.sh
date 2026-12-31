@@ -62,6 +62,25 @@ main() {
         "Normal") LEAP_SYNC=1 ;;
     esac
 
+    # PPS 状态检测（无 /dev/pps0 视为未启用，指标为 -1 区分"未启用"与"故障"）
+    PPS_AVAILABLE=0   # 0=未启用 1=正常 2=异常
+    if [ -e /dev/pps0 ]; then
+        if command -v ppstest &>/dev/null; then
+            if timeout 3 ppstest /dev/pps0 2>/dev/null | grep -q pulse; then
+                PPS_AVAILABLE=1
+            else
+                PPS_AVAILABLE=2
+            fi
+        else
+            # 无 ppstest 时以 chrony 是否引用 PPS 源为判据
+            if chronyc sources 2>/dev/null | grep -q "PPS"; then
+                PPS_AVAILABLE=1
+            else
+                PPS_AVAILABLE=2
+            fi
+        fi
+    fi
+
     # 写入 textfile（原子写入：先写临时文件再 mv）
     cat > "$TMP_FILE" << EOF
 # HELP ntp_offset_seconds NTP system clock offset from reference (seconds)
@@ -88,6 +107,9 @@ ntp_poll_seconds $POLL
 # HELP ntp_leap_sync Leap status (1 = Normal/synchronized, 0 = not synchronized)
 # TYPE ntp_leap_sync gauge
 ntp_leap_sync $LEAP_SYNC
+# HELP ntp_pps_available PPS signal status (-1 = not configured, 1 = OK, 2 = faulty)
+# TYPE ntp_pps_available gauge
+ntp_pps_available $PPS_AVAILABLE
 EOF
 
     mv "$TMP_FILE" "$OUTPUT_FILE"

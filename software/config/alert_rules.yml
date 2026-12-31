@@ -46,6 +46,26 @@ groups:
           summary: "NTP抖动过大"
           description: "NTP抖动为 {{ $value }}s（阈值 0.05s）"
 
+      # PPS 信号故障（仅在已启用 PPS 的节点生效；-1=未启用不告警）
+      - alert: NTPPPSFault
+        expr: ntp_pps_available == 2
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "PPS 信号故障"
+          description: "PPS 设备存在但无脉冲信号（检查 GPS 天线/接线/pps 模块）"
+
+      # PPS 未启用提醒（信息级，提示该节点未配置 GPS PPS）
+      - alert: NTPPPSNotConfigured
+        expr: ntp_pps_available == 0
+        for: 30m
+        labels:
+          severity: info
+        annotations:
+          summary: "PPS 未启用"
+          description: "该节点未配置 /dev/pps0，仅依赖外部 NTP 源"
+
   - name: system_alerts
     rules:
       # CPU温度过高

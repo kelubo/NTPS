@@ -98,6 +98,47 @@ check_system_resources() {
     fi
 }
 
+# 检查PPS信号状态（GPS 秒脉冲）
+check_pps() {
+    log "=== PPS信号检查 ==="
+
+    # 未配置 PPS 硬件时跳过（无 /dev/pps0 视为未启用，不告警）
+    if [ ! -e /dev/pps0 ]; then
+        log "PPS: 未启用（无 /dev/pps0，跳过）"
+        return 0
+    fi
+
+    # 检查 PPS 内核模块与设备
+    if ! lsmod 2>/dev/null | grep -q pps; then
+        log "PPS: 内核模块未加载 ✗"
+        send_alert "PPS 内核模块未加载（pps_device/pps_lddisc）"
+        return 1
+    fi
+
+    # 用 ppstest 检测脉冲（3秒采样，有脉冲计数增长即正常）
+    if command -v ppstest &>/dev/null; then
+        PPS_OUT=$(timeout 5 ppstest /dev/pps0 2>/dev/null | head -5)
+        if echo "$PPS_OUT" | grep -q "pulse"; then
+            log "PPS: 信号正常 ✓"
+        else
+            log "PPS: 无脉冲信号 ✗"
+            send_alert "PPS 无脉冲信号（检查 GPS 天线/接线）"
+            return 1
+        fi
+    else
+        # 无 ppstest 时退化为检查 chrony 是否在用 PPS 源
+        if chronyc sources 2>/dev/null | grep -q "PPS"; then
+            log "PPS: chrony 已引用 PPS 源 ✓"
+        else
+            log "PPS: 设备存在但 chrony 未引用 ✗"
+            send_alert "PPS 设备存在但 chrony 未引用（检查 refclock PPS 配置）"
+            return 1
+        fi
+    fi
+
+    return 0
+}
+
 # 检查网络状态
 check_network() {
     log "=== 网络状态检查 ==="
@@ -155,7 +196,25 @@ show_summary() {
     echo ""
     echo "【网络状态】"
     echo "NTP端口: $(if ss -tuln | grep -q ":123"; then echo "✓ 监听中"; else echo "✗ 未监听"; fi)"
-    
+
+    # PPS状态
+    echo ""
+    echo "【PPS状态】"
+    if [ -e /dev/pps0 ]; then
+        if command -v ppstest &>/dev/null; then
+            PPS_PULSE=$(timeout 3 ppstest /dev/pps0 2>/dev/null | grep -c pulse)
+            if [ "$PPS_PULSE" -gt 0 ]; then
+                echo "PPS: ✓ 信号正常"
+            else
+                echo "PPS: ✗ 无脉冲"
+            fi
+        else
+            echo "PPS: 设备存在（未安装 ppstest，无法检测脉冲）"
+        fi
+    else
+        echo "PPS: 未启用（无 /dev/pps0）"
+    fi
+
     echo ""
     echo "========================================"
 }
@@ -168,6 +227,7 @@ main() {
             check_sync_status
             check_system_resources
             check_network
+            check_pps
             ;;
         status)
             show_summary
